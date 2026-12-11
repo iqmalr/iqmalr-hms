@@ -1,0 +1,71 @@
+# Host ports differ from iqmalr-fifo-hub (5432/6379/8080) so both stacks can run side by side.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: iqmalr_hms_db
+      POSTGRES_USER: ${DATABASE_USERNAME:?set DATABASE_USERNAME in .env}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d iqmalr_hms_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  satusehat-mock:
+    image: wiremock/wiremock:3.9.1
+    command: ["--global-response-templating"]
+    ports:
+      - "127.0.0.1:8089:8080"
+    volumes:
+      - ./wiremock:/home/wiremock
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      satusehat-mock:
+        condition: service_started
+    ports:
+      - "8081:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      DATABASE_USERNAME: ${DATABASE_USERNAME:?set DATABASE_USERNAME in .env}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD in .env}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (min 32 chars) in .env}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:-28800000}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY (min 32 chars) in .env}
+      SATUSEHAT_AUTH_URL: ${SATUSEHAT_AUTH_URL_DOCKER:-http://satusehat-mock:8080/oauth2/v1}
+      SATUSEHAT_BASE_URL: ${SATUSEHAT_BASE_URL_DOCKER:-http://satusehat-mock:8080/fhir-r4/v1}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?set CORS_ALLOWED_ORIGINS in .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+
+volumes:
+  pgdata:
