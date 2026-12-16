@@ -1,0 +1,174 @@
+package org.iqmalr.hms.patient;
+
+import jakarta.persistence.criteria.Predicate;
+import lombok.RequiredArgsConstructor;
+import org.iqmalr.hms.audit.AuditService;
+import org.iqmalr.hms.common.ApiException;
+import org.iqmalr.hms.common.CryptoService;
+import org.iqmalr.hms.common.Current;
+import org.iqmalr.hms.common.Role;
+import org.iqmalr.hms.patient.PatientDto.AllergyRequest;
+import org.iqmalr.hms.patient.PatientDto.PatientRequest;
+import org.iqmalr.hms.patient.PatientDto.PatientResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class PatientService {
+    private static final int NIK_VISIBLE_DIGITS = 4;
+
+    private final PatientRepository patients;
+    private final PatientAllergyRepository allergies;
+    private final CryptoService crypto;
+    private final AuditService audit;
+    private final JdbcTemplate jdbc;
+
+    @Transactional
+    public PatientResponse register(PatientRequest request) {
+        validatePayer(request);
+        Long sequence = jdbc.queryForObject(
+                "UPDATE m_mrn_counter SET last_value = last_value + 1 WHERE id = 1 RETURNING last_value", Long.class);
+        rejectDuplicates(request, null);
+        Patient patient = new Patient();
+        patient.setMrn("%08d".formatted(Objects.requireNonNull(sequence)));
+        apply(patient, request);
+        return toResponse(patients.save(patient), List.of());
+    }
+
+    @Transactional
+    public PatientResponse update(UUID id, PatientRequest request) {
+        validatePayer(request);
+        Patient patient = find(id);
+        rejectDuplicates(request, id);
+        apply(patient, request);
+        return toResponse(patients.save(patient), allergies.findByPatientId(id));
+    }
+
+    @Transactional
+    public PatientResponse get(UUID id) {
+        Patient patient = find(id);
+        audit.record(AuditService.READ, "Patient", id, id);
+        return toResponse(patient, allergies.findByPatientId(id));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<PatientResponse> search(String mrn, String nik, String name, LocalDate birthDate, Pageable pageable) {
+        Specification<Patient> specification = (root, query, builder) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (StringUtils.hasText(mrn)) {
+                predicates.add(builder.equal(root.get("mrn"), mrn.trim()));
+            }
+            if (StringUtils.hasText(nik)) {
+                predicates.add(builder.equal(root.get("nikHash"), crypto.hash(nik.trim())));
+            }
+            if (StringUtils.hasText(name)) {
+                predicates.add(builder.like(builder.lower(root.get("fullName")), "%" + name.trim().toLowerCase() + "%"));
+            }
+            if (birthDate != null) {
+                predicates.add(builder.equal(root.get("birthDate"), birthDate));
+            }
+            return builder.and(predicates.toArray(Predicate[]::new));
+        };
+        return patients.findAll(specification, pageable).map(patient -> toResponse(patient, List.of()));
+    }
+
+    @Transactional
+    public void delete(UUID id) {
+        Patient patient = find(id);
+        Long encounters = jdbc.queryForObject("SELECT count(*) FROM t_encounter WHERE patient_id = ?", Long.class, id);
+        if (encounters != null && encounters > 0) {
+            throw ApiException.conflict("A patient with encounters cannot be deleted");
+        }
+        patients.delete(patient);
+    }
+
+    @Transactional
+    public PatientAllergy addAllergy(UUID patientId, AllergyRequest request) {
+        find(patientId);
+        if (request.medicineId() == null && !StringUtils.hasText(request.substanceText())) {
+            throw ApiException.badRequest("Either medicineId or substanceText is required");
+        }
+        PatientAllergy allergy = new PatientAllergy();
+        allergy.setPatientId(patientId);
+        allergy.setMedicineId(request.medicineId());
+        allergy.setSubstanceText(StringUtils.hasText(request.substanceText()) ? request.substanceText().trim() : null);
+        allergy.setNote(request.note());
+        return allergies.save(allergy);
+    }
+
+    @Transactional
+    public void removeAllergy(UUID patientId, UUID allergyId) {
+        allergies.delete(allergies.findByIdAndPatientId(allergyId, patientId)
+                .orElseThrow(() -> ApiException.notFound("Allergy")));
+    }
+
+    private Patient find(UUID id) {
+        return patients.findById(id).orElseThrow(() -> ApiException.notFound("Patient"));
+    }
+
+    private static void validatePayer(PatientRequest request) {
+        if (request.payerType() == Patient.PayerType.BPJS && !StringUtils.hasText(request.bpjsNumber())) {
+            throw ApiException.badRequest("bpjsNumber is required when payerType is BPJS");
+        }
+    }
+
+    private void rejectDuplicates(PatientRequest request, UUID selfId) {
+        if (request.nik() != null) {
+            patients.findByNikHash(crypto.hash(request.nik()))
+                    .filter(existing -> !existing.getId().equals(selfId))
+                    .ifPresent(existing -> {
+                        throw ApiException.conflict("A patient with this NIK already exists");
+                    });
+        }
+        if (!request.confirmsNewPerson()) {
+            List<PatientResponse> candidates = patients
+                    .findByFullNameIgnoreCaseAndBirthDate(request.fullName().trim(), request.birthDate()).stream()
+                    .filter(existing -> !existing.getId().equals(selfId))
+                    .map(existing -> toResponse(existing, List.of()))
+                    .toList();
+            if (!candidates.isEmpty()) {
+                throw ApiException.conflict(
+                        "A patient with the same name and birth date exists; repeat with confirmNewPerson=true if this is a different person",
+                        candidates);
+            }
+        }
+    }
+
+    private void apply(Patient patient, PatientRequest request) {
+        patient.setNikEncrypted(crypto.encrypt(request.nik()));
+        patient.setNikHash(crypto.hash(request.nik()));
+        patient.setFullName(request.fullName().trim());
+        patient.setBirthDate(request.birthDate());
+        patient.setSex(request.sex());
+        patient.setAddress(request.address());
+        patient.setPhone(request.phone());
+        patient.setPayerType(request.payerType());
+        patient.setBpjsNumber(request.payerType() == Patient.PayerType.BPJS ? request.bpjsNumber() : null);
+    }
+
+    private PatientResponse toResponse(Patient patient, List<PatientAllergy> patientAllergies) {
+        return new PatientResponse(patient.getId(), patient.getMrn(), visibleNik(patient), patient.getFullName(),
+                patient.getBirthDate(), patient.getSex(), patient.getAddress(), patient.getPhone(),
+                patient.getPayerType(), patient.getBpjsNumber(), patient.getIhsNumber(), patientAllergies);
+    }
+
+    private String visibleNik(Patient patient) {
+        String nik = crypto.decrypt(patient.getNikEncrypted());
+        if (nik == null || Current.hasRole(Role.REGISTRATION) || Current.hasRole(Role.ADMIN)) {
+            return nik;
+        }
+        return "*".repeat(nik.length() - NIK_VISIBLE_DIGITS) + nik.substring(nik.length() - NIK_VISIBLE_DIGITS);
+    }
+}
