@@ -1,0 +1,191 @@
+package org.iqmalr.hms.billing;
+
+import lombok.RequiredArgsConstructor;
+import org.iqmalr.hms.billing.BillingDto.DailySummary;
+import org.iqmalr.hms.billing.BillingDto.InvoiceResponse;
+import org.iqmalr.hms.billing.BillingDto.PaymentRequest;
+import org.iqmalr.hms.common.ApiException;
+import org.iqmalr.hms.common.Current;
+import org.iqmalr.hms.emr.ClinicalNoteRepository;
+import org.iqmalr.hms.emr.Procedure;
+import org.iqmalr.hms.emr.ProcedureRepository;
+import org.iqmalr.hms.encounter.Encounter;
+import org.iqmalr.hms.encounter.EncounterService;
+import org.iqmalr.hms.encounter.EncounterStatus;
+import org.iqmalr.hms.encounter.EncounterStatusChanged;
+import org.iqmalr.hms.foundation.MedicalService;
+import org.iqmalr.hms.foundation.MedicalServiceRepository;
+import org.iqmalr.hms.pharmacy.Medicine;
+import org.iqmalr.hms.pharmacy.MedicinePrice;
+import org.iqmalr.hms.pharmacy.MedicinePriceRepository;
+import org.iqmalr.hms.pharmacy.MedicineRepository;
+import org.iqmalr.hms.pharmacy.Prescription;
+import org.iqmalr.hms.pharmacy.PrescriptionItem;
+import org.iqmalr.hms.pharmacy.PrescriptionItemRepository;
+import org.iqmalr.hms.pharmacy.PrescriptionRepository;
+import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class BillingService {
+    private final InvoiceRepository invoices;
+    private final InvoiceItemRepository invoiceItems;
+    private final PaymentRepository payments;
+    private final MedicalServiceRepository services;
+    private final ClinicalNoteRepository notes;
+    private final ProcedureRepository procedures;
+    private final PrescriptionRepository prescriptions;
+    private final PrescriptionItemRepository prescriptionItems;
+    private final MedicineRepository medicines;
+    private final MedicinePriceRepository medicinePrices;
+    private final EncounterService encounterService;
+    private final JdbcTemplate jdbc;
+
+    @EventListener
+    @Transactional
+    public void onEncounterStatusChanged(EncounterStatusChanged event) {
+        if (event.to() == EncounterStatus.BILLING) {
+            createInvoice(event.encounter());
+        }
+    }
+
+    @Transactional
+    public InvoiceResponse pay(UUID invoiceId, PaymentRequest request) {
+        Invoice invoice = invoices.lockById(invoiceId).orElseThrow(() -> ApiException.notFound("Invoice"));
+        long paid = payments.sumActiveByInvoiceId(invoiceId);
+        long outstanding = invoice.getTotalAmount() - paid;
+        if (request.amount() > outstanding) {
+            throw ApiException.conflict("The payment exceeds the outstanding amount of " + outstanding);
+        }
+        Payment payment = new Payment();
+        payment.setInvoiceId(invoiceId);
+        payment.setAmount(request.amount());
+        payment.setMethod(request.method());
+        payment.setReference(request.reference());
+        payment.setCreatedBy(Current.userId());
+        payments.saveAndFlush(payment);
+        refresh(invoice);
+        if (invoice.getStatus() == Invoice.Status.PAID
+                && encounterService.get(invoice.getEncounterId()).getStatus() == EncounterStatus.BILLING) {
+            encounterService.transition(invoice.getEncounterId(), EncounterStatus.COMPLETED, null);
+        }
+        return toResponse(invoice);
+    }
+
+    @Transactional
+    public InvoiceResponse voidPayment(UUID paymentId, String reason) {
+        UUID invoiceId = payments.findInvoiceIdById(paymentId).orElseThrow(() -> ApiException.notFound("Payment"));
+        Invoice invoice = invoices.lockById(invoiceId).orElseThrow(() -> ApiException.notFound("Invoice"));
+        Payment payment = payments.findById(paymentId).orElseThrow(() -> ApiException.notFound("Payment"));
+        if (payment.getVoidedAt() != null) {
+            throw ApiException.conflict("The payment is already voided");
+        }
+        payment.setVoidedAt(Instant.now());
+        payment.setVoidedBy(Current.userId());
+        payment.setVoidReason(reason);
+        payments.saveAndFlush(payment);
+        refresh(invoice);
+        return toResponse(invoice);
+    }
+
+    @Transactional(readOnly = true)
+    public InvoiceResponse get(UUID invoiceId) {
+        return toResponse(invoices.findById(invoiceId).orElseThrow(() -> ApiException.notFound("Invoice")));
+    }
+
+    @Transactional(readOnly = true)
+    public InvoiceResponse getByEncounter(UUID encounterId) {
+        return toResponse(invoices.findByEncounterId(encounterId).orElseThrow(() -> ApiException.notFound("Invoice")));
+    }
+
+    @Transactional(readOnly = true)
+    public DailySummary dailySummary(LocalDate date) {
+        LocalDate day = date == null ? Current.today() : date;
+        List<Payment> dayPayments = payments.findCreatedBetween(
+                day.atStartOfDay(Current.ZONE).toInstant(), day.plusDays(1).atStartOfDay(Current.ZONE).toInstant());
+        Map<Payment.Method, Long> totalByMethod = new EnumMap<>(Payment.Method.class);
+        List<Payment> voided = new ArrayList<>();
+        long total = 0;
+        for (Payment payment : dayPayments) {
+            if (payment.getVoidedAt() != null) {
+                voided.add(payment);
+                continue;
+            }
+            totalByMethod.merge(payment.getMethod(), payment.getAmount(), Math::addExact);
+            total = Math.addExact(total, payment.getAmount());
+        }
+        return new DailySummary(day, totalByMethod, total, voided);
+    }
+
+    private void createInvoice(Encounter encounter) {
+        List<InvoiceItem> lines = new ArrayList<>();
+        MedicalService registrationFee = services.findFirstByCategory(MedicalService.Category.REGISTRATION)
+                .orElseThrow(() -> ApiException.conflict("This facility has no registration fee service"));
+        lines.add(InvoiceItem.of(InvoiceItem.Type.REGISTRATION, registrationFee.getId(), registrationFee.getName(), 1, registrationFee.getPrice()));
+
+        notes.findByEncounterId(encounter.getId()).ifPresent(note -> {
+            for (Procedure procedure : procedures.findByNoteId(note.getId())) {
+                MedicalService service = services.findById(procedure.getServiceId())
+                        .orElseThrow(() -> ApiException.conflict("A procedure's service no longer exists"));
+                lines.add(InvoiceItem.of(InvoiceItem.Type.SERVICE, procedure.getId(), service.getName(), procedure.getQuantity(), service.getPrice()));
+            }
+        });
+
+        prescriptions.findByEncounterId(encounter.getId())
+                .filter(prescription -> prescription.getDispensedAt() != null)
+                .map(Prescription::getId)
+                .ifPresent(prescriptionId -> {
+                    for (PrescriptionItem item : prescriptionItems.findByPrescriptionIdOrderByCreatedAt(prescriptionId)) {
+                        String name = medicines.findById(item.getMedicineId()).map(Medicine::getName).orElse("Medicine");
+                        long price = medicinePrices.findByMedicineId(item.getMedicineId()).map(MedicinePrice::getPrice)
+                                .orElseThrow(() -> ApiException.conflict(name + " has no selling price at this facility"));
+                        lines.add(InvoiceItem.of(InvoiceItem.Type.MEDICINE, item.getId(), name, item.getQuantity(), price));
+                    }
+                });
+
+        long total = 0;
+        for (InvoiceItem line : lines) {
+            total = Math.addExact(total, line.getAmount());
+        }
+        Long sequence = jdbc.queryForObject("""
+                INSERT INTO t_invoice_counter (facility_id, last_number) VALUES (?, 1)
+                ON CONFLICT (facility_id) DO UPDATE SET last_number = t_invoice_counter.last_number + 1
+                RETURNING last_number""", Long.class, encounter.getFacilityId());
+        Invoice invoice = new Invoice();
+        invoice.setEncounterId(encounter.getId());
+        invoice.setPatientId(encounter.getPatientId());
+        invoice.setInvoiceNumber("INV-%08d".formatted(Objects.requireNonNull(sequence)));
+        invoice.setTotalAmount(total);
+        invoice.setStatus(Invoice.Status.UNPAID);
+        invoices.saveAndFlush(invoice);
+        for (InvoiceItem line : lines) {
+            line.setInvoiceId(invoice.getId());
+        }
+        invoiceItems.saveAll(lines);
+    }
+
+    private void refresh(Invoice invoice) {
+        long paid = payments.sumActiveByInvoiceId(invoice.getId());
+        invoice.setPaidAmount(paid);
+        invoice.setStatus(paid == 0 ? Invoice.Status.UNPAID
+                : paid < invoice.getTotalAmount() ? Invoice.Status.PARTIALLY_PAID : Invoice.Status.PAID);
+        invoices.saveAndFlush(invoice);
+    }
+
+    private InvoiceResponse toResponse(Invoice invoice) {
+        return new InvoiceResponse(invoice, invoiceItems.findByInvoiceIdOrderByCreatedAt(invoice.getId()),
+                payments.findByInvoiceIdOrderByCreatedAt(invoice.getId()));
+    }
+}
