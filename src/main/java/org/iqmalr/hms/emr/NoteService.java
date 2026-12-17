@@ -1,0 +1,197 @@
+package org.iqmalr.hms.emr;
+
+import jakarta.persistence.EntityManager;
+import lombok.RequiredArgsConstructor;
+import org.hibernate.Session;
+import org.iqmalr.hms.audit.AuditService;
+import org.iqmalr.hms.common.ApiException;
+import org.iqmalr.hms.common.Current;
+import org.iqmalr.hms.common.FacilityEntity;
+import org.iqmalr.hms.emr.EmrDto.DiagnosisRequest;
+import org.iqmalr.hms.emr.EmrDto.NoteRequest;
+import org.iqmalr.hms.emr.EmrDto.NoteResponse;
+import org.iqmalr.hms.emr.EmrDto.ProcedureRequest;
+import org.iqmalr.hms.emr.EmrDto.VitalSignRequest;
+import org.iqmalr.hms.encounter.Encounter;
+import org.iqmalr.hms.encounter.EncounterService;
+import org.iqmalr.hms.encounter.EncounterStatus;
+import org.iqmalr.hms.foundation.Icd10Repository;
+import org.iqmalr.hms.foundation.MedicalService;
+import org.iqmalr.hms.foundation.MedicalServiceRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class NoteService {
+    private static final String NOTE = "ClinicalNote";
+
+    private final ClinicalNoteRepository notes;
+    private final DiagnosisRepository diagnoses;
+    private final ProcedureRepository procedures;
+    private final AddendumRepository addenda;
+    private final VitalSignRepository vitalSigns;
+    private final Icd10Repository icd10;
+    private final MedicalServiceRepository services;
+    private final EncounterService encounterService;
+    private final AuditService audit;
+    private final EntityManager entityManager;
+
+    @Transactional
+    public VitalSign recordVitalSign(UUID encounterId, VitalSignRequest request) {
+        Encounter encounter = encounterService.get(encounterId);
+        if (encounter.getStatus() != EncounterStatus.WAITING && encounter.getStatus() != EncounterStatus.IN_CONSULTATION) {
+            throw ApiException.conflict("Vital signs can be recorded only while the encounter is WAITING or IN_CONSULTATION");
+        }
+        VitalSign vitalSign = new VitalSign();
+        vitalSign.setEncounterId(encounterId);
+        vitalSign.setSystolic(request.systolic());
+        vitalSign.setDiastolic(request.diastolic());
+        vitalSign.setHeartRate(request.heartRate());
+        vitalSign.setRespiratoryRate(request.respiratoryRate());
+        vitalSign.setTemperature(request.temperature());
+        vitalSign.setWeight(request.weight());
+        vitalSign.setHeight(request.height());
+        vitalSign.setRecordedBy(Current.userId());
+        return vitalSigns.save(vitalSign);
+    }
+
+    @Transactional
+    public List<VitalSign> vitalSigns(UUID encounterId) {
+        Encounter encounter = encounterService.get(encounterId);
+        audit.record(AuditService.READ, "VitalSign", encounterId, encounter.getPatientId());
+        return vitalSigns.findByEncounterIdOrderByCreatedAt(encounterId);
+    }
+
+    @Transactional
+    public NoteResponse saveDraft(UUID encounterId, NoteRequest request) {
+        Encounter encounter = encounterService.get(encounterId);
+        if (encounter.getStatus() != EncounterStatus.IN_CONSULTATION) {
+            throw ApiException.conflict("The clinical note can be written only while the encounter is IN_CONSULTATION");
+        }
+        encounterService.requireAssignedDoctor(encounter);
+        List<DiagnosisRequest> requestedDiagnoses = request.diagnoses() == null ? List.of() : request.diagnoses();
+        List<ProcedureRequest> requestedProcedures = request.procedures() == null ? List.of() : request.procedures();
+        validateDiagnoses(requestedDiagnoses);
+
+        ClinicalNote note = notes.findByEncounterId(encounterId).orElseGet(() -> {
+            ClinicalNote created = new ClinicalNote();
+            created.setEncounterId(encounterId);
+            created.setPatientId(encounter.getPatientId());
+            created.setAuthorId(Current.userId());
+            created.setStatus(ClinicalNote.Status.DRAFT);
+            return created;
+        });
+        requireDraft(note);
+        note.setSubjective(request.subjective());
+        note.setObjective(request.objective());
+        note.setAssessment(request.assessment());
+        note.setPlan(request.plan());
+        notes.saveAndFlush(note);
+
+        diagnoses.deleteByNoteId(note.getId());
+        procedures.deleteByNoteId(note.getId());
+        for (DiagnosisRequest requested : requestedDiagnoses) {
+            Diagnosis diagnosis = new Diagnosis();
+            diagnosis.setNoteId(note.getId());
+            diagnosis.setIcd10Code(requested.icd10Code().trim().toUpperCase());
+            diagnosis.setPrimary(requested.isPrimary());
+            diagnoses.save(diagnosis);
+        }
+        for (ProcedureRequest requested : requestedProcedures) {
+            MedicalService service = services.findById(requested.serviceId()).orElseThrow(() -> ApiException.notFound("Service"));
+            if (service.getCategory() != MedicalService.Category.PROCEDURE) {
+                throw ApiException.badRequest(service.getName() + " is not a procedure");
+            }
+            Procedure procedure = new Procedure();
+            procedure.setNoteId(note.getId());
+            procedure.setServiceId(service.getId());
+            procedure.setQuantity(requested.quantity());
+            procedures.save(procedure);
+        }
+        return toResponse(note);
+    }
+
+    @Transactional
+    public NoteResponse sign(UUID encounterId) {
+        Encounter encounter = encounterService.get(encounterId);
+        encounterService.requireAssignedDoctor(encounter);
+        ClinicalNote note = findByEncounter(encounterId);
+        requireDraft(note);
+        if (!diagnoses.existsByNoteIdAndPrimaryTrue(note.getId())) {
+            throw ApiException.conflict("A primary diagnosis is required before signing");
+        }
+        note.setStatus(ClinicalNote.Status.SIGNED);
+        note.setSignedAt(Instant.now());
+        note.setSignedBy(Current.userId());
+        notes.saveAndFlush(note);
+        encounterService.transition(encounterId,
+                EncounterStatus.BILLING, null);
+        return toResponse(note);
+    }
+
+    @Transactional
+    public NoteResponse get(UUID encounterId) {
+        ClinicalNote note = findByEncounter(encounterId);
+        audit.record(AuditService.READ, NOTE, note.getId(), note.getPatientId());
+        return toResponse(note);
+    }
+
+    @Transactional
+    public Addendum addAddendum(UUID encounterId, String text) {
+        ClinicalNote note = findByEncounter(encounterId);
+        if (note.getStatus() != ClinicalNote.Status.SIGNED) {
+            throw ApiException.conflict("An addendum can be added only to a signed note");
+        }
+        Addendum addendum = new Addendum();
+        addendum.setNoteId(note.getId());
+        addendum.setText(text);
+        addendum.setAuthorId(Current.userId());
+        return addenda.save(addendum);
+    }
+
+    @Transactional
+    public List<NoteResponse> patientHistory(UUID patientId) {
+        entityManager.unwrap(Session.class).disableFilter(FacilityEntity.FILTER);
+        audit.record(AuditService.READ, "PatientHistory", patientId, patientId);
+        return notes.findByPatientIdAndStatusOrderBySignedAtDesc(patientId, ClinicalNote.Status.SIGNED).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    private ClinicalNote findByEncounter(UUID encounterId) {
+        return notes.findByEncounterId(encounterId).orElseThrow(() -> ApiException.notFound("Clinical note"));
+    }
+
+    private static void requireDraft(ClinicalNote note) {
+        if (note.getStatus() == ClinicalNote.Status.SIGNED) {
+            throw ApiException.conflict("A signed clinical note cannot be changed");
+        }
+    }
+
+    private void validateDiagnoses(List<DiagnosisRequest> requested) {
+        if (requested.stream().filter(DiagnosisRequest::isPrimary).count() > 1) {
+            throw ApiException.badRequest("Only one diagnosis can be primary");
+        }
+        Set<String> codes = new HashSet<>();
+        for (DiagnosisRequest diagnosis : requested) {
+            if (!codes.add(diagnosis.icd10Code().trim().toUpperCase())) {
+                throw ApiException.badRequest("Duplicate diagnosis " + diagnosis.icd10Code());
+            }
+        }
+        if (icd10.findByCodeIn(codes).size() != codes.size()) {
+            throw ApiException.badRequest("Unknown ICD-10 code");
+        }
+    }
+
+    private NoteResponse toResponse(ClinicalNote note) {
+        return new NoteResponse(note, diagnoses.findByNoteId(note.getId()), procedures.findByNoteId(note.getId()),
+                addenda.findByNoteIdOrderByCreatedAt(note.getId()));
+    }
+}
