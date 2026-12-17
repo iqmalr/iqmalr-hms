@@ -18,6 +18,7 @@ import org.iqmalr.hms.encounter.EncounterStatus;
 import org.iqmalr.hms.foundation.Icd10Repository;
 import org.iqmalr.hms.foundation.MedicalService;
 import org.iqmalr.hms.foundation.MedicalServiceRepository;
+import org.iqmalr.hms.pharmacy.PrescriptionService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +41,7 @@ public class NoteService {
     private final Icd10Repository icd10;
     private final MedicalServiceRepository services;
     private final EncounterService encounterService;
+    private final PrescriptionService prescriptionService;
     private final AuditService audit;
     private final EntityManager entityManager;
 
@@ -132,7 +134,7 @@ public class NoteService {
         note.setSignedBy(Current.userId());
         notes.saveAndFlush(note);
         encounterService.transition(encounterId,
-                EncounterStatus.BILLING, null);
+                prescriptionService.hasItems(encounterId) ? EncounterStatus.PHARMACY : EncounterStatus.BILLING, null);
         return toResponse(note);
     }
 
