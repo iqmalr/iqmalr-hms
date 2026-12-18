@@ -1,0 +1,184 @@
+{
+  "mappings": [
+    {
+      "name": "token",
+      "request": { "method": "POST", "urlPath": "/oauth2/v1/accesstoken" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "access_token": "mock-{{randomValue length=28 type='ALPHANUMERIC'}}",
+          "token_type": "BearerToken",
+          "expires_in": "3599",
+          "issued_at": "{{now format='epoch'}}",
+          "status": "approved"
+        }
+      }
+    },
+    {
+      "name": "fault: 500",
+      "priority": 1,
+      "scenarioName": "fault",
+      "requiredScenarioState": "500",
+      "request": { "urlPathPattern": "/fhir-r4/v1/.*" },
+      "response": { "status": 500, "headers": { "Content-Type": "text/plain" }, "body": "no healthy upstream" }
+    },
+    {
+      "name": "fault: 429",
+      "priority": 1,
+      "scenarioName": "fault",
+      "requiredScenarioState": "429",
+      "request": { "urlPathPattern": "/fhir-r4/v1/.*" },
+      "response": { "status": 429, "headers": { "Content-Type": "text/plain" }, "body": "Too Many Requests" }
+    },
+    {
+      "name": "fault: timeout",
+      "priority": 1,
+      "scenarioName": "fault",
+      "requiredScenarioState": "timeout",
+      "request": { "urlPathPattern": "/fhir-r4/v1/.*" },
+      "response": { "status": 200, "fixedDelayMilliseconds": 60000, "body": "{}" }
+    },
+    {
+      "name": "fault: expired token, once",
+      "priority": 1,
+      "scenarioName": "fault",
+      "requiredScenarioState": "expired-token",
+      "newScenarioState": "Started",
+      "request": { "urlPathPattern": "/fhir-r4/v1/.*" },
+      "response": {
+        "status": 401,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "fault": { "faultstring": "Access Token expired", "detail": { "errorcode": "keymanagement.service.access_token_expired" } } }
+      }
+    },
+    {
+      "name": "missing token",
+      "priority": 2,
+      "request": { "urlPathPattern": "/fhir-r4/v1/.*", "headers": { "Authorization": { "absent": true } } },
+      "response": {
+        "status": 401,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "fault": { "faultstring": "Invalid access token", "detail": { "errorcode": "oauth.v2.InvalidAccessToken" } } }
+      }
+    },
+    {
+      "name": "patient by NIK: not found",
+      "priority": 4,
+      "request": {
+        "method": "GET",
+        "urlPath": "/fhir-r4/v1/Patient",
+        "queryParameters": { "identifier": { "equalTo": "https://fhir.kemkes.go.id/id/nik|0000000000000000" } }
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "Bundle", "type": "searchset", "total": 0, "entry": [] }
+      }
+    },
+    {
+      "name": "patient by NIK",
+      "priority": 5,
+      "request": {
+        "method": "GET",
+        "urlPath": "/fhir-r4/v1/Patient",
+        "queryParameters": { "identifier": { "matches": "https://fhir\\.kemkes\\.go\\.id/id/nik\\|\\d{16}" } }
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "resourceType": "Bundle",
+          "type": "searchset",
+          "total": 1,
+          "entry": [
+            {
+              "resource": {
+                "resourceType": "Patient",
+                "id": "P{{randomValue length=11 type='NUMERIC'}}",
+                "active": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "create Encounter",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/Encounter",
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.identifier[0].value" },
+          { "matchesJsonPath": "$.subject.reference" },
+          { "matchesJsonPath": "$.participant[0].individual.reference" },
+          { "matchesJsonPath": "$.location[0].location.reference" },
+          { "matchesJsonPath": "$.period.start" },
+          { "matchesJsonPath": "$.serviceProvider.reference" }
+        ]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "Encounter", "id": "{{randomValue type='UUID'}}", "status": "arrived" }
+      }
+    },
+    {
+      "name": "create Condition",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/Condition",
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.code.coding[0].code" },
+          { "matchesJsonPath": "$.subject.reference" },
+          { "matchesJsonPath": "$.encounter.reference" }
+        ]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "Condition", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
+      "name": "finish Encounter",
+      "priority": 5,
+      "request": {
+        "method": "PUT",
+        "urlPathPattern": "/fhir-r4/v1/Encounter/[^/]+",
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.id" },
+          { "matchesJsonPath": "$.diagnosis[0].condition.reference" },
+          { "matchesJsonPath": "$.period.end" }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "Encounter", "id": "{{request.pathSegments.[3]}}", "status": "finished" }
+      }
+    },
+    {
+      "name": "invalid payload",
+      "priority": 9,
+      "request": { "urlPathPattern": "/fhir-r4/v1/(Encounter|Condition)(/[^/]+)?", "method": "ANY" },
+      "response": {
+        "status": 400,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "resourceType": "OperationOutcome",
+          "issue": [
+            {
+              "severity": "error",
+              "code": "value",
+              "details": { "text": "A mandatory element is missing (mock validation)" },
+              "expression": ["{{request.pathSegments.[2]}}"]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
