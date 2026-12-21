@@ -39,3 +39,7 @@ build/
 .DS_Store
 ### Secrets ###
 .env
+
+### Local only ###
+dicom-router/
+docs/
