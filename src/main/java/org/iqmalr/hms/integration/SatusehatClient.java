@@ -56,16 +56,19 @@ public class SatusehatClient {
     public String findIhsNumberByNik(Credentials credentials, String nik) {
         JsonNode bundle = withToken(credentials, token -> exchange(HttpMethod.GET,
                 baseUrl + "/Patient?identifier={identifier}", token, null, NIK_SYSTEM + "|" + nik));
-        JsonNode patient = bundle.path("entry").path(0).path("resource");
-        if (patient.isMissingNode()) {
-            return null;
-        }
-        for (JsonNode identifier : patient.path("identifier")) {
-            if (IHS_SYSTEM.equals(identifier.path("system").asString(""))) {
-                return identifier.path("value").asString(null);
+        return ihsNumberFrom(bundle);
+    }
+
+    static String ihsNumberFrom(JsonNode bundle) {
+        for (JsonNode entry : bundle.path("entry")) {
+            for (JsonNode identifier : entry.path("resource").path("identifier")) {
+                String value = identifier.path("value").asString(null);
+                if (IHS_SYSTEM.equals(identifier.path("system").asString("")) && value != null && !value.isBlank()) {
+                    return value;
+                }
             }
         }
-        return patient.path("id").asString(null);
+        return null;
     }
 
     public String create(Credentials credentials, String resourceType, Map<String, Object> resource) {

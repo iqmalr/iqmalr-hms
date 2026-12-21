@@ -96,6 +96,9 @@
               "resource": {
                 "resourceType": "Patient",
                 "id": "P{{randomValue length=11 type='NUMERIC'}}",
+                "identifier": [
+                  { "system": "https://fhir.kemkes.go.id/id/ihs-number", "value": "P{{randomValue length=11 type='NUMERIC'}}" }
+                ],
                 "active": true
               }
             }
