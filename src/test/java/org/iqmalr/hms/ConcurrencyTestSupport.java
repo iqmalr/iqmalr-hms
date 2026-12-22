@@ -1,6 +1,6 @@
 package org.iqmalr.hms;
 
-import org.iqmalr.hms.common.CryptoService;
+import org.iqmalr.hms.service.CryptoService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
