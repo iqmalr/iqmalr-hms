@@ -1,5 +1,6 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.model.request.PractitionerRequest;
 import org.iqmalr.hms.entity.Practitioner;
 import org.iqmalr.hms.repository.PractitionerRepository;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,12 +27,6 @@ import java.util.UUID;
 public class PractitionerController {
     private final PractitionerRepository practitioners;
     private final UserAccountRepository users;
-
-    public record PractitionerRequest(@NotBlank @Size(max = 150) String name,
-                                      @NotNull Practitioner.Type type,
-                                      UUID userId,
-                                      @Size(max = 100) String satusehatPractitionerId) {
-    }
 
     @GetMapping
     public ResponseEntity<CommonResponse<List<Practitioner>>> list() {

@@ -1,5 +1,6 @@
 package org.iqmalr.hms.entity;
 
+import org.iqmalr.hms.constant.PaymentMethod;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -16,9 +17,6 @@ import java.util.UUID;
 @Entity
 @Table(name = "t_payment")
 public class Payment extends FacilityEntity {
-    public enum Method {
-        CASH, CARD, TRANSFER, QRIS
-    }
 
     @Column(nullable = false, updatable = false)
     private UUID invoiceId;
@@ -26,7 +24,7 @@ public class Payment extends FacilityEntity {
     private long amount;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false)
-    private Method method;
+    private PaymentMethod method;
     @Column(updatable = false)
     private String reference;
     @Column(updatable = false)

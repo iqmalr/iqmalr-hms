@@ -1,5 +1,7 @@
 package org.iqmalr.hms.entity;
 
+import org.iqmalr.hms.constant.PayerType;
+import org.iqmalr.hms.constant.Sex;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -20,13 +22,6 @@ import java.time.LocalDate;
 @SQLDelete(sql = "UPDATE m_patient" + DbBash.SOFT_DELETE_SQL)
 @SQLRestriction(DbBash.SOFT_DELETE_FILTER)
 public class Patient extends BaseEntity {
-    public enum Sex {
-        MALE, FEMALE
-    }
-
-    public enum PayerType {
-        SELF_PAY, BPJS
-    }
 
     @Column(nullable = false, updatable = false)
     private String mrn;

@@ -1,5 +1,6 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.model.request.ServiceRequest;
 import org.iqmalr.hms.entity.MedicalService;
 import org.iqmalr.hms.repository.MedicalServiceRepository;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -25,11 +26,6 @@ import java.util.UUID;
 @RequestMapping("/api/v1/services")
 public class MedicalServiceController {
     private final MedicalServiceRepository services;
-
-    public record ServiceRequest(@NotBlank @Size(max = 150) String name,
-                                 @NotNull MedicalService.Category category,
-                                 @PositiveOrZero long price) {
-    }
 
     @GetMapping
     public ResponseEntity<CommonResponse<List<MedicalService>>> list() {

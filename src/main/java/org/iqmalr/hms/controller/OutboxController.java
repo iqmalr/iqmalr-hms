@@ -1,5 +1,6 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.constant.OutboxStatus;
 import org.iqmalr.hms.entity.OutboxEvent;
 import org.iqmalr.hms.service.OutboxService;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,7 +24,7 @@ public class OutboxController {
     private final OutboxService outboxService;
 
     @GetMapping
-    public ResponseEntity<CommonResponse<Page<OutboxEvent>>> list(@RequestParam(required = false) OutboxEvent.Status status, Pageable pageable) {
+    public ResponseEntity<CommonResponse<Page<OutboxEvent>>> list(@RequestParam(required = false) OutboxStatus status, Pageable pageable) {
         return CommonResponse.of(HttpStatus.OK, "OK", outboxService.list(status, pageable));
     }
 

@@ -1,5 +1,6 @@
 package org.iqmalr.hms.entity;
 
+import org.iqmalr.hms.constant.InvoiceStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -15,9 +16,6 @@ import java.util.UUID;
 @Entity
 @Table(name = "t_invoice")
 public class Invoice extends FacilityEntity {
-    public enum Status {
-        UNPAID, PARTIALLY_PAID, PAID
-    }
 
     @Column(nullable = false, updatable = false)
     private UUID encounterId;
@@ -27,7 +25,7 @@ public class Invoice extends FacilityEntity {
     private String invoiceNumber;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private Status status;
+    private InvoiceStatus status;
     @Column(nullable = false, updatable = false)
     private long totalAmount;
     @Column(nullable = false)

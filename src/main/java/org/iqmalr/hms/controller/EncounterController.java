@@ -1,14 +1,13 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.model.request.CancelRequest;
+import org.iqmalr.hms.model.request.RegisterRequest;
 import org.iqmalr.hms.constant.EncounterStatus;
 import org.iqmalr.hms.entity.Encounter;
 import org.iqmalr.hms.entity.EncounterStatusHistory;
 import org.iqmalr.hms.service.EncounterService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.model.response.CommonResponse;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -27,12 +26,6 @@ import java.util.UUID;
 @RequestMapping("/api/v1/encounters")
 public class EncounterController {
     private final EncounterService encounterService;
-
-    public record RegisterRequest(@NotNull UUID patientId, @NotNull UUID scheduleId, @NotNull LocalDate visitDate) {
-    }
-
-    public record CancelRequest(@NotBlank @Size(max = 500) String reason) {
-    }
 
     @PostMapping
     @PreAuthorize("hasRole('REGISTRATION')")

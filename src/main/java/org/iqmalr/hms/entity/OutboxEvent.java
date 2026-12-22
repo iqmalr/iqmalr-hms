@@ -1,5 +1,6 @@
 package org.iqmalr.hms.entity;
 
+import org.iqmalr.hms.constant.OutboxStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -18,10 +19,6 @@ import java.util.UUID;
 public class OutboxEvent extends FacilityEntity {
     public static final String ENCOUNTER_COMPLETED = "ENCOUNTER_COMPLETED";
 
-    public enum Status {
-        PENDING, SENT, FAILED, DEAD
-    }
-
     @Column(nullable = false, updatable = false)
     private String type;
     @Column(nullable = false, updatable = false)
@@ -30,7 +27,7 @@ public class OutboxEvent extends FacilityEntity {
     private String payload;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private Status status;
+    private OutboxStatus status;
     @Column(nullable = false)
     private int attempts;
     @Column(nullable = false)

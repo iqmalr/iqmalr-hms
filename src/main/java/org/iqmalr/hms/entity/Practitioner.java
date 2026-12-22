@@ -1,5 +1,6 @@
 package org.iqmalr.hms.entity;
 
+import org.iqmalr.hms.constant.PractitionerType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -20,15 +21,12 @@ import java.util.UUID;
 @SQLDelete(sql = "UPDATE m_practitioner" + DbBash.SOFT_DELETE_SQL)
 @SQLRestriction(DbBash.SOFT_DELETE_FILTER)
 public class Practitioner extends BaseEntity {
-    public enum Type {
-        DOCTOR, NURSE, PHARMACIST
-    }
 
     @Column(nullable = false)
     private String name;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private Type type;
+    private PractitionerType type;
     private UUID userId;
     private String satusehatPractitionerId;
 }

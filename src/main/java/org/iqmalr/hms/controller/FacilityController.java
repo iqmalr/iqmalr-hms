@@ -1,5 +1,6 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.model.request.FacilityRequest;
 import org.iqmalr.hms.entity.Facility;
 import org.iqmalr.hms.repository.FacilityRepository;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,13 +28,6 @@ import java.util.UUID;
 public class FacilityController {
     private final FacilityRepository facilities;
     private final CryptoService crypto;
-
-    public record FacilityRequest(@NotBlank @Size(max = 150) String name,
-                                  @Size(max = 500) String address,
-                                  @Size(max = 100) String satusehatOrganizationId,
-                                  @Size(max = 200) String satusehatClientId,
-                                  String satusehatClientSecret) {
-    }
 
     @GetMapping
     public ResponseEntity<CommonResponse<List<Facility>>> list() {

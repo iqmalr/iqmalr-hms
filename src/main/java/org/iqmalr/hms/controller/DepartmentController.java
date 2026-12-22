@@ -1,5 +1,6 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.model.request.DepartmentRequest;
 import org.iqmalr.hms.entity.Department;
 import org.iqmalr.hms.repository.DepartmentRepository;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,9 +24,6 @@ import java.util.UUID;
 @RequestMapping("/api/v1/departments")
 public class DepartmentController {
     private final DepartmentRepository departments;
-
-    public record DepartmentRequest(@NotBlank @Size(max = 100) String name, @Size(max = 100) String satusehatLocationId) {
-    }
 
     @GetMapping
     public ResponseEntity<CommonResponse<List<Department>>> list() {

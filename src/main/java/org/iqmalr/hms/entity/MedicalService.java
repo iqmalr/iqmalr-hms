@@ -1,5 +1,6 @@
 package org.iqmalr.hms.entity;
 
+import org.iqmalr.hms.constant.ServiceCategory;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -18,15 +19,12 @@ import org.iqmalr.hms.constant.DbBash;
 @SQLDelete(sql = "UPDATE m_service" + DbBash.SOFT_DELETE_SQL)
 @SQLRestriction(DbBash.SOFT_DELETE_FILTER)
 public class MedicalService extends FacilityEntity {
-    public enum Category {
-        REGISTRATION, PROCEDURE
-    }
 
     @Column(nullable = false)
     private String name;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private Category category;
+    private ServiceCategory category;
     @Column(nullable = false)
     private long price;
 }

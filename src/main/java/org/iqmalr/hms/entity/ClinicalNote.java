@@ -1,5 +1,6 @@
 package org.iqmalr.hms.entity;
 
+import org.iqmalr.hms.constant.ClinicalNoteStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -16,9 +17,6 @@ import java.util.UUID;
 @Entity
 @Table(name = "t_clinical_note")
 public class ClinicalNote extends FacilityEntity {
-    public enum Status {
-        DRAFT, SIGNED
-    }
 
     @Column(nullable = false, updatable = false)
     private UUID encounterId;
@@ -32,7 +30,7 @@ public class ClinicalNote extends FacilityEntity {
     private String plan;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private Status status;
+    private ClinicalNoteStatus status;
     private Instant signedAt;
     private UUID signedBy;
 }

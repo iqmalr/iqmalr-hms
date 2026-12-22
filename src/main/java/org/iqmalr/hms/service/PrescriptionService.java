@@ -1,5 +1,6 @@
 package org.iqmalr.hms.service;
 
+import org.iqmalr.hms.constant.StockMovementType;
 import org.iqmalr.hms.entity.DispenseItem;
 import org.iqmalr.hms.entity.Medicine;
 import org.iqmalr.hms.entity.Prescription;
@@ -20,10 +21,10 @@ import org.iqmalr.hms.entity.Encounter;
 import org.iqmalr.hms.constant.EncounterStatus;
 import org.iqmalr.hms.entity.PatientAllergy;
 import org.iqmalr.hms.repository.PatientAllergyRepository;
-import org.iqmalr.hms.model.request.PharmacyDto.AllergyConflict;
-import org.iqmalr.hms.model.request.PharmacyDto.PrescriptionItemRequest;
-import org.iqmalr.hms.model.request.PharmacyDto.PrescriptionRequest;
-import org.iqmalr.hms.model.request.PharmacyDto.PrescriptionResponse;
+import org.iqmalr.hms.model.response.AllergyConflict;
+import org.iqmalr.hms.model.request.PrescriptionItemRequest;
+import org.iqmalr.hms.model.request.PrescriptionRequest;
+import org.iqmalr.hms.model.response.PrescriptionResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -131,7 +132,7 @@ public class PrescriptionService {
                 dispenseItem.setBatchId(batch.getId());
                 dispenseItem.setQuantity(quantity);
                 taken.add(dispenseItem);
-                written.add(StockMovement.of(batch.getId(), StockMovement.Type.DISPENSE, -quantity, prescription.getId().toString(), null));
+                written.add(StockMovement.of(batch.getId(), StockMovementType.DISPENSE, -quantity, prescription.getId().toString(), null));
             }
             if (remaining > 0) {
                 String name = medicines.findById(item.getMedicineId()).map(Medicine::getName).orElse(item.getMedicineId().toString());

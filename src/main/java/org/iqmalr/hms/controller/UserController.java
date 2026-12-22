@@ -1,5 +1,9 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.model.request.CreateUserRequest;
+import org.iqmalr.hms.model.request.FacilitiesRequest;
+import org.iqmalr.hms.model.request.RolesRequest;
+import org.iqmalr.hms.model.response.UserResponse;
 import org.iqmalr.hms.repository.FacilityRepository;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -34,24 +38,6 @@ public class UserController {
     private final UserAccountRepository users;
     private final FacilityRepository facilities;
     private final PasswordEncoder passwordEncoder;
-
-    public record CreateUserRequest(@NotBlank @Size(max = 50) String username,
-                                    @NotBlank @Size(min = 8, max = 72) String password,
-                                    @NotEmpty Set<Role> roles,
-                                    Set<UUID> facilityIds) {
-    }
-
-    public record RolesRequest(@NotEmpty Set<Role> roles) {
-    }
-
-    public record FacilitiesRequest(@NotNull Set<UUID> facilityIds) {
-    }
-
-    public record UserResponse(UUID id, String username, Set<Role> roles, Set<UUID> facilityIds) {
-        static UserResponse of(UserAccount user) {
-            return new UserResponse(user.getId(), user.getUsername(), user.getRoles(), user.getFacilityIds());
-        }
-    }
 
     @GetMapping
     public ResponseEntity<CommonResponse<Page<UserResponse>>> list(Pageable pageable) {

@@ -1,5 +1,9 @@
 package org.iqmalr.hms.service;
 
+import org.iqmalr.hms.constant.InvoiceItemType;
+import org.iqmalr.hms.constant.InvoiceStatus;
+import org.iqmalr.hms.constant.PaymentMethod;
+import org.iqmalr.hms.constant.ServiceCategory;
 import org.iqmalr.hms.entity.Invoice;
 import org.iqmalr.hms.entity.InvoiceItem;
 import org.iqmalr.hms.entity.Payment;
@@ -7,9 +11,9 @@ import org.iqmalr.hms.repository.InvoiceItemRepository;
 import org.iqmalr.hms.repository.InvoiceRepository;
 import org.iqmalr.hms.repository.PaymentRepository;
 import lombok.RequiredArgsConstructor;
-import org.iqmalr.hms.model.request.BillingDto.DailySummary;
-import org.iqmalr.hms.model.request.BillingDto.InvoiceResponse;
-import org.iqmalr.hms.model.request.BillingDto.PaymentRequest;
+import org.iqmalr.hms.model.response.DailySummary;
+import org.iqmalr.hms.model.response.InvoiceResponse;
+import org.iqmalr.hms.model.request.PaymentRequest;
 import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.security.Current;
 import org.iqmalr.hms.repository.ClinicalNoteRepository;
@@ -82,7 +86,7 @@ public class BillingService {
         payment.setCreatedBy(Current.userId());
         payments.saveAndFlush(payment);
         refresh(invoice);
-        if (invoice.getStatus() == Invoice.Status.PAID
+        if (invoice.getStatus() == InvoiceStatus.PAID
                 && encounterService.get(invoice.getEncounterId()).getStatus() == EncounterStatus.BILLING) {
             encounterService.transition(invoice.getEncounterId(), EncounterStatus.COMPLETED, null);
         }
@@ -120,7 +124,7 @@ public class BillingService {
         LocalDate day = date == null ? Current.today() : date;
         List<Payment> dayPayments = payments.findCreatedBetween(
                 day.atStartOfDay(Current.ZONE).toInstant(), day.plusDays(1).atStartOfDay(Current.ZONE).toInstant());
-        Map<Payment.Method, Long> totalByMethod = new EnumMap<>(Payment.Method.class);
+        Map<PaymentMethod, Long> totalByMethod = new EnumMap<>(PaymentMethod.class);
         List<Payment> voided = new ArrayList<>();
         long total = 0;
         for (Payment payment : dayPayments) {
@@ -136,15 +140,15 @@ public class BillingService {
 
     private void createInvoice(Encounter encounter) {
         List<InvoiceItem> lines = new ArrayList<>();
-        MedicalService registrationFee = services.findFirstByCategory(MedicalService.Category.REGISTRATION)
+        MedicalService registrationFee = services.findFirstByCategory(ServiceCategory.REGISTRATION)
                 .orElseThrow(() -> ApiException.conflict("This facility has no registration fee service"));
-        lines.add(InvoiceItem.of(InvoiceItem.Type.REGISTRATION, registrationFee.getId(), registrationFee.getName(), 1, registrationFee.getPrice()));
+        lines.add(InvoiceItem.of(InvoiceItemType.REGISTRATION, registrationFee.getId(), registrationFee.getName(), 1, registrationFee.getPrice()));
 
         notes.findByEncounterId(encounter.getId()).ifPresent(note -> {
             for (Procedure procedure : procedures.findByNoteId(note.getId())) {
                 MedicalService service = services.findById(procedure.getServiceId())
                         .orElseThrow(() -> ApiException.conflict("A procedure's service no longer exists"));
-                lines.add(InvoiceItem.of(InvoiceItem.Type.SERVICE, procedure.getId(), service.getName(), procedure.getQuantity(), service.getPrice()));
+                lines.add(InvoiceItem.of(InvoiceItemType.SERVICE, procedure.getId(), service.getName(), procedure.getQuantity(), service.getPrice()));
             }
         });
 
@@ -156,7 +160,7 @@ public class BillingService {
                         String name = medicines.findById(item.getMedicineId()).map(Medicine::getName).orElse("Medicine");
                         long price = medicinePrices.findByMedicineId(item.getMedicineId()).map(MedicinePrice::getPrice)
                                 .orElseThrow(() -> ApiException.conflict(name + " has no selling price at this facility"));
-                        lines.add(InvoiceItem.of(InvoiceItem.Type.MEDICINE, item.getId(), name, item.getQuantity(), price));
+                        lines.add(InvoiceItem.of(InvoiceItemType.MEDICINE, item.getId(), name, item.getQuantity(), price));
                     }
                 });
 
@@ -173,7 +177,7 @@ public class BillingService {
         invoice.setPatientId(encounter.getPatientId());
         invoice.setInvoiceNumber("INV-%08d".formatted(Objects.requireNonNull(sequence)));
         invoice.setTotalAmount(total);
-        invoice.setStatus(Invoice.Status.UNPAID);
+        invoice.setStatus(InvoiceStatus.UNPAID);
         invoices.saveAndFlush(invoice);
         for (InvoiceItem line : lines) {
             line.setInvoiceId(invoice.getId());
@@ -184,8 +188,8 @@ public class BillingService {
     private void refresh(Invoice invoice) {
         long paid = payments.sumActiveByInvoiceId(invoice.getId());
         invoice.setPaidAmount(paid);
-        invoice.setStatus(paid == 0 ? Invoice.Status.UNPAID
-                : paid < invoice.getTotalAmount() ? Invoice.Status.PARTIALLY_PAID : Invoice.Status.PAID);
+        invoice.setStatus(paid == 0 ? InvoiceStatus.UNPAID
+                : paid < invoice.getTotalAmount() ? InvoiceStatus.PARTIALLY_PAID : InvoiceStatus.PAID);
         invoices.saveAndFlush(invoice);
     }
 

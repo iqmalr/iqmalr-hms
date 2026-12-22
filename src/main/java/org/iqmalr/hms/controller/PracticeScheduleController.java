@@ -1,5 +1,6 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.model.request.ScheduleRequest;
 import org.iqmalr.hms.entity.PracticeSchedule;
 import org.iqmalr.hms.repository.DepartmentRepository;
 import org.iqmalr.hms.repository.PracticeScheduleRepository;
@@ -32,14 +33,6 @@ public class PracticeScheduleController {
     private final PracticeScheduleRepository schedules;
     private final PractitionerRepository practitioners;
     private final DepartmentRepository departments;
-
-    public record ScheduleRequest(@NotNull UUID practitionerId,
-                                  @NotNull UUID departmentId,
-                                  @NotNull DayOfWeek dayOfWeek,
-                                  @NotNull LocalTime startTime,
-                                  @NotNull LocalTime endTime,
-                                  @Min(1) int quota) {
-    }
 
     @GetMapping
     public ResponseEntity<CommonResponse<List<PracticeSchedule>>> list(@RequestParam(required = false) UUID departmentId) {

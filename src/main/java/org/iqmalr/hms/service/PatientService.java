@@ -1,5 +1,6 @@
 package org.iqmalr.hms.service;
 
+import org.iqmalr.hms.constant.PayerType;
 import org.iqmalr.hms.entity.Patient;
 import org.iqmalr.hms.entity.PatientAllergy;
 import org.iqmalr.hms.repository.PatientAllergyRepository;
@@ -9,9 +10,9 @@ import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.security.Current;
 import org.iqmalr.hms.constant.Role;
-import org.iqmalr.hms.model.request.PatientDto.AllergyRequest;
-import org.iqmalr.hms.model.request.PatientDto.PatientRequest;
-import org.iqmalr.hms.model.request.PatientDto.PatientResponse;
+import org.iqmalr.hms.model.request.AllergyRequest;
+import org.iqmalr.hms.model.request.PatientRequest;
+import org.iqmalr.hms.model.response.PatientResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -121,7 +122,7 @@ public class PatientService {
     }
 
     private static void validatePayer(PatientRequest request) {
-        if (request.payerType() == Patient.PayerType.BPJS && !StringUtils.hasText(request.bpjsNumber())) {
+        if (request.payerType() == PayerType.BPJS && !StringUtils.hasText(request.bpjsNumber())) {
             throw ApiException.badRequest("bpjsNumber is required when payerType is BPJS");
         }
     }
@@ -157,7 +158,7 @@ public class PatientService {
         patient.setAddress(request.address());
         patient.setPhone(request.phone());
         patient.setPayerType(request.payerType());
-        patient.setBpjsNumber(request.payerType() == Patient.PayerType.BPJS ? request.bpjsNumber() : null);
+        patient.setBpjsNumber(request.payerType() == PayerType.BPJS ? request.bpjsNumber() : null);
     }
 
     private PatientResponse toResponse(Patient patient, List<PatientAllergy> patientAllergies) {

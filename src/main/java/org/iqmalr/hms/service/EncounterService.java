@@ -1,5 +1,6 @@
 package org.iqmalr.hms.service;
 
+import org.iqmalr.hms.constant.ServiceCategory;
 import org.iqmalr.hms.constant.EncounterStatus;
 import org.iqmalr.hms.entity.Encounter;
 import org.iqmalr.hms.entity.EncounterStatusHistory;
@@ -9,7 +10,6 @@ import org.iqmalr.hms.repository.EncounterStatusHistoryRepository;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.security.Current;
-import org.iqmalr.hms.entity.MedicalService;
 import org.iqmalr.hms.repository.MedicalServiceRepository;
 import org.iqmalr.hms.entity.PracticeSchedule;
 import org.iqmalr.hms.repository.PracticeScheduleRepository;
@@ -52,7 +52,7 @@ public class EncounterService {
         if (visitDate.getDayOfWeek() != schedule.getDayOfWeek()) {
             throw ApiException.badRequest("The schedule does not run on " + visitDate.getDayOfWeek());
         }
-        if (services.findFirstByCategory(MedicalService.Category.REGISTRATION).isEmpty()) {
+        if (services.findFirstByCategory(ServiceCategory.REGISTRATION).isEmpty()) {
             throw ApiException.conflict("This facility has no registration fee service; an admin must create one first");
         }
         Integer queueNumber = jdbc.queryForObject("""

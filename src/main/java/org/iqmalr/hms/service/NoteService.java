@@ -1,5 +1,7 @@
 package org.iqmalr.hms.service;
 
+import org.iqmalr.hms.constant.ClinicalNoteStatus;
+import org.iqmalr.hms.constant.ServiceCategory;
 import org.iqmalr.hms.entity.Addendum;
 import org.iqmalr.hms.entity.ClinicalNote;
 import org.iqmalr.hms.entity.Diagnosis;
@@ -16,11 +18,11 @@ import org.hibernate.Session;
 import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.security.Current;
 import org.iqmalr.hms.entity.FacilityEntity;
-import org.iqmalr.hms.model.request.EmrDto.DiagnosisRequest;
-import org.iqmalr.hms.model.request.EmrDto.NoteRequest;
-import org.iqmalr.hms.model.request.EmrDto.NoteResponse;
-import org.iqmalr.hms.model.request.EmrDto.ProcedureRequest;
-import org.iqmalr.hms.model.request.EmrDto.VitalSignRequest;
+import org.iqmalr.hms.model.request.DiagnosisRequest;
+import org.iqmalr.hms.model.request.NoteRequest;
+import org.iqmalr.hms.model.response.NoteResponse;
+import org.iqmalr.hms.model.request.ProcedureRequest;
+import org.iqmalr.hms.model.request.VitalSignRequest;
 import org.iqmalr.hms.entity.Encounter;
 import org.iqmalr.hms.constant.EncounterStatus;
 import org.iqmalr.hms.repository.Icd10Repository;
@@ -94,7 +96,7 @@ public class NoteService {
             created.setEncounterId(encounterId);
             created.setPatientId(encounter.getPatientId());
             created.setAuthorId(Current.userId());
-            created.setStatus(ClinicalNote.Status.DRAFT);
+            created.setStatus(ClinicalNoteStatus.DRAFT);
             return created;
         });
         requireDraft(note);
@@ -115,7 +117,7 @@ public class NoteService {
         }
         for (ProcedureRequest requested : requestedProcedures) {
             MedicalService service = services.findById(requested.serviceId()).orElseThrow(() -> ApiException.notFound("Service"));
-            if (service.getCategory() != MedicalService.Category.PROCEDURE) {
+            if (service.getCategory() != ServiceCategory.PROCEDURE) {
                 throw ApiException.badRequest(service.getName() + " is not a procedure");
             }
             Procedure procedure = new Procedure();
@@ -136,7 +138,7 @@ public class NoteService {
         if (!diagnoses.existsByNoteIdAndPrimaryTrue(note.getId())) {
             throw ApiException.conflict("A primary diagnosis is required before signing");
         }
-        note.setStatus(ClinicalNote.Status.SIGNED);
+        note.setStatus(ClinicalNoteStatus.SIGNED);
         note.setSignedAt(Instant.now());
         note.setSignedBy(Current.userId());
         notes.saveAndFlush(note);
@@ -155,7 +157,7 @@ public class NoteService {
     @Transactional
     public Addendum addAddendum(UUID encounterId, String text) {
         ClinicalNote note = findByEncounter(encounterId);
-        if (note.getStatus() != ClinicalNote.Status.SIGNED) {
+        if (note.getStatus() != ClinicalNoteStatus.SIGNED) {
             throw ApiException.conflict("An addendum can be added only to a signed note");
         }
         Addendum addendum = new Addendum();
@@ -169,7 +171,7 @@ public class NoteService {
     public List<NoteResponse> patientHistory(UUID patientId) {
         entityManager.unwrap(Session.class).disableFilter(FacilityEntity.FILTER);
         audit.record(AuditService.READ, "PatientHistory", patientId, patientId);
-        return notes.findByPatientIdAndStatusOrderBySignedAtDesc(patientId, ClinicalNote.Status.SIGNED).stream()
+        return notes.findByPatientIdAndStatusOrderBySignedAtDesc(patientId, ClinicalNoteStatus.SIGNED).stream()
                 .map(this::toResponse)
                 .toList();
     }
@@ -179,7 +181,7 @@ public class NoteService {
     }
 
     private static void requireDraft(ClinicalNote note) {
-        if (note.getStatus() == ClinicalNote.Status.SIGNED) {
+        if (note.getStatus() == ClinicalNoteStatus.SIGNED) {
             throw ApiException.conflict("A signed clinical note cannot be changed");
         }
     }

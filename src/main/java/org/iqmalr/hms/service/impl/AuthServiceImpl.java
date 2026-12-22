@@ -1,5 +1,6 @@
 package org.iqmalr.hms.service.impl;
 
+import org.iqmalr.hms.model.response.FacilityOption;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.security.Current;
@@ -72,7 +73,7 @@ public class AuthServiceImpl implements AuthService {
         if (facilityId == null && assigned.size() > 1) {
             return AuthResponse.builder()
                     .facilities(facilityRepository.findAllById(assigned).stream()
-                            .map(facility -> new AuthResponse.FacilityOption(facility.getId(), facility.getName()))
+                            .map(facility -> new FacilityOption(facility.getId(), facility.getName()))
                             .toList())
                     .build();
         }

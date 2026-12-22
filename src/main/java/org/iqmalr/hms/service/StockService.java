@@ -1,5 +1,6 @@
 package org.iqmalr.hms.service;
 
+import org.iqmalr.hms.constant.StockMovementType;
 import org.iqmalr.hms.entity.StockBatch;
 import org.iqmalr.hms.entity.StockMovement;
 import org.iqmalr.hms.repository.MedicineRepository;
@@ -7,8 +8,8 @@ import org.iqmalr.hms.repository.StockBatchRepository;
 import org.iqmalr.hms.repository.StockMovementRepository;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.exception.ApiException;
-import org.iqmalr.hms.model.request.PharmacyDto.AdjustRequest;
-import org.iqmalr.hms.model.request.PharmacyDto.ReceiveRequest;
+import org.iqmalr.hms.model.request.AdjustRequest;
+import org.iqmalr.hms.model.request.ReceiveRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,7 +41,7 @@ public class StockService {
         }
         batch.setQuantityOnHand(Math.addExact(batch.getQuantityOnHand(), request.quantity()));
         batches.saveAndFlush(batch);
-        movements.save(StockMovement.of(batch.getId(), StockMovement.Type.RECEIVE, request.quantity(), null, null));
+        movements.save(StockMovement.of(batch.getId(), StockMovementType.RECEIVE, request.quantity(), null, null));
         return batch;
     }
 
@@ -55,7 +56,7 @@ public class StockService {
             throw ApiException.conflict("The adjustment would make stock negative; on hand: " + batch.getQuantityOnHand());
         }
         batch.setQuantityOnHand(adjusted);
-        movements.save(StockMovement.of(batch.getId(), StockMovement.Type.ADJUST, request.quantity(), null, request.reason()));
+        movements.save(StockMovement.of(batch.getId(), StockMovementType.ADJUST, request.quantity(), null, request.reason()));
         return batch;
     }
 

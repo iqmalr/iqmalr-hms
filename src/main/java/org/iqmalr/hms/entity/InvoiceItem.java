@@ -1,5 +1,6 @@
 package org.iqmalr.hms.entity;
 
+import org.iqmalr.hms.constant.InvoiceItemType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -15,15 +16,12 @@ import java.util.UUID;
 @Entity
 @Table(name = "t_invoice_item")
 public class InvoiceItem extends FacilityEntity {
-    public enum Type {
-        REGISTRATION, SERVICE, MEDICINE
-    }
 
     @Column(nullable = false, updatable = false)
     private UUID invoiceId;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false)
-    private Type type;
+    private InvoiceItemType type;
     @Column(updatable = false)
     private UUID sourceId;
     @Column(nullable = false, updatable = false)
@@ -35,7 +33,7 @@ public class InvoiceItem extends FacilityEntity {
     @Column(nullable = false, updatable = false)
     private long amount;
 
-    public static InvoiceItem of(Type type, UUID sourceId, String description, int quantity, long unitPrice) {
+    public static InvoiceItem of(InvoiceItemType type, UUID sourceId, String description, int quantity, long unitPrice) {
         InvoiceItem item = new InvoiceItem();
         item.setType(type);
         item.setSourceId(sourceId);

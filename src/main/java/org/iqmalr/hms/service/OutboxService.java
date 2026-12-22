@@ -1,5 +1,6 @@
 package org.iqmalr.hms.service;
 
+import org.iqmalr.hms.constant.OutboxStatus;
 import org.iqmalr.hms.entity.OutboxEvent;
 import org.iqmalr.hms.repository.OutboxEventRepository;
 import lombok.RequiredArgsConstructor;
@@ -30,23 +31,23 @@ public class OutboxService {
         event.setType(OutboxEvent.ENCOUNTER_COMPLETED);
         event.setAggregateId(change.encounter().getId());
         event.setPayload("{\"encounterId\":\"%s\"}".formatted(change.encounter().getId()));
-        event.setStatus(OutboxEvent.Status.PENDING);
+        event.setStatus(OutboxStatus.PENDING);
         event.setNextAttemptAt(Instant.now());
         events.save(event);
     }
 
     @Transactional(readOnly = true)
-    public Page<OutboxEvent> list(OutboxEvent.Status status, Pageable pageable) {
+    public Page<OutboxEvent> list(OutboxStatus status, Pageable pageable) {
         return status == null ? events.findAll(pageable) : events.findByStatus(status, pageable);
     }
 
     @Transactional
     public OutboxEvent retry(UUID eventId) {
         OutboxEvent event = events.findById(eventId).orElseThrow(() -> ApiException.notFound("Outbox event"));
-        if (event.getStatus() != OutboxEvent.Status.DEAD) {
+        if (event.getStatus() != OutboxStatus.DEAD) {
             throw ApiException.conflict("Only a DEAD event can be retried");
         }
-        event.setStatus(OutboxEvent.Status.PENDING);
+        event.setStatus(OutboxStatus.PENDING);
         event.setAttempts(0);
         event.setNextAttemptAt(Instant.now());
         return events.save(event);
