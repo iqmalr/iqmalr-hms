@@ -39,6 +39,8 @@ abstract class ConcurrencyTestSupport {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7").withExposedPorts(6379);
 
+    static final SatusehatStub SATUSEHAT = new SatusehatStub();
+
     static {
         POSTGRES.start();
         REDIS.start();
@@ -52,6 +54,8 @@ abstract class ConcurrencyTestSupport {
         r.add("spring.data.redis.host", REDIS::getHost);
         r.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         r.add("iqmalrhms.satusehat.poll-interval-ms", () -> "3600000");
+        r.add("iqmalrhms.satusehat.auth-url", SATUSEHAT::authUrl);
+        r.add("iqmalrhms.satusehat.base-url", SATUSEHAT::baseUrl);
     }
 
     static final String PASSWORD = "password-12345";
@@ -161,7 +165,7 @@ abstract class ConcurrencyTestSupport {
                 login("pharmacist" + id), login("cashier" + id), scheduleId, departmentId);
     }
 
-    private String createUser(String admin, String username, String role, String facilityId) throws Exception {
+    String createUser(String admin, String username, String role, String facilityId) throws Exception {
         return post(201, "/api/v1/users", admin, Map.of(
                 "username", username, "password", PASSWORD, "roles", List.of(role), "facilityIds", List.of(facilityId)))
                 .path("id").asString();
@@ -191,15 +195,74 @@ abstract class ConcurrencyTestSupport {
         return medicine;
     }
 
-    String encounterInPharmacy(Clinic clinic, String medicineId, int quantity) throws Exception {
+    void ensureIcd10() {
         jdbc.update("INSERT INTO m_icd10 (code, description) VALUES ('J06.9', 'Acute upper respiratory infection') ON CONFLICT DO NOTHING");
+    }
+
+    Map<String, Object> noteBody() {
+        return Map.of("subjective", "Cough", "assessment", "URI",
+                "diagnoses", List.of(Map.of("icd10Code", "J06.9", "primary", true)), "procedures", List.of());
+    }
+
+    String newEncounter(Clinic clinic) throws Exception {
+        return newEncounter(clinic, newPatient(clinic));
+    }
+
+    String newEncounter(Clinic clinic, String patientId) throws Exception {
+        return post(201, "/api/v1/encounters", clinic.registration(), visitBody(clinic, patientId)).path("id").asString();
+    }
+
+    String encounterInConsultation(Clinic clinic) throws Exception {
+        return encounterInConsultation(clinic, newPatient(clinic));
+    }
+
+    String encounterInConsultation(Clinic clinic, String patientId) throws Exception {
+        String encounterId = newEncounter(clinic, patientId);
+        post(200, "/api/v1/encounters/" + encounterId + "/check-in", clinic.nurse(), null);
+        post(200, "/api/v1/encounters/" + encounterId + "/call", clinic.doctor(), null);
+        return encounterId;
+    }
+
+    String encounterInBilling(Clinic clinic) throws Exception {
+        return encounterInBilling(clinic, newPatient(clinic));
+    }
+
+    String encounterInBilling(Clinic clinic, String patientId) throws Exception {
+        ensureIcd10();
+        String encounterId = encounterInConsultation(clinic, patientId);
+        put(200, "/api/v1/encounters/" + encounterId + "/note", clinic.doctor(), noteBody());
+        post(200, "/api/v1/encounters/" + encounterId + "/note/sign", clinic.doctor(), null);
+        return encounterId;
+    }
+
+    String completedEncounter(Clinic clinic) throws Exception {
+        return completedEncounter(clinic, newPatient(clinic));
+    }
+
+    String completedEncounter(Clinic clinic, String patientId) throws Exception {
+        String encounterId = encounterInBilling(clinic, patientId);
+        JsonNode invoice = invoiceOf(clinic, encounterId).path("invoice");
+        post(201, "/api/v1/invoices/" + invoice.path("id").asString() + "/payments", clinic.cashier(),
+                Map.of("amount", invoice.path("totalAmount").asLong(), "method", "CASH"));
+        return encounterId;
+    }
+
+    JsonNode invoiceOf(Clinic clinic, String encounterId) throws Exception {
+        return get(200, "/api/v1/encounters/" + encounterId + "/invoice", clinic.cashier());
+    }
+
+    String stateOf(Clinic clinic, String encounterId) throws Exception {
+        return get(200, "/api/v1/encounters/" + encounterId, clinic.doctor()).path("status").asString();
+    }
+
+    String encounterInPharmacy(Clinic clinic, String medicineId, int quantity) throws Exception {
+        ensureIcd10();
         String patientId = newPatient(clinic);
         String encounterId = post(201, "/api/v1/encounters", clinic.registration(), visitBody(clinic, patientId)).path("id").asString();
         String base = "/api/v1/encounters/" + encounterId;
         post(200, base + "/check-in", clinic.nurse(), null);
         post(200, base + "/call", clinic.doctor(), null);
-        put(200, base + "/note", clinic.doctor(), Map.of("subjective", "Cough", "assessment", "URI",
-                "diagnoses", List.of(Map.of("icd10Code", "J06.9", "primary", true)), "procedures", List.of()));
+        put(200, base + "/note", clinic.doctor(), noteBody());
         put(200, base + "/prescription", clinic.doctor(), Map.of("items", List.of(Map.of(
                 "medicineId", medicineId, "quantity", quantity, "instructions", "3x1"))));
         post(200, base + "/note/sign", clinic.doctor(), null);
