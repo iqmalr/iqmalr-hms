@@ -107,6 +107,33 @@
       }
     },
     {
+      "name": "create consent link",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ssrme/v2/ntl/chl",
+        "headers": { "Authorization": { "matches": "Bearer .+" } },
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.patient_id" },
+          { "matchesJsonPath": "$.practitioner_id" },
+          { "matchesJsonPath": "$.organization_id" }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "success": true,
+          "code": 200,
+          "data": {
+            "status": "PENDING",
+            "verificationUrl": "http://localhost:8089/consent?launch={{randomValue length=32 type='ALPHANUMERIC'}}",
+            "expiredAt": "{{now offset='1 days'}}"
+          }
+        }
+      }
+    },
+    {
       "name": "create Encounter",
       "priority": 5,
       "request": {

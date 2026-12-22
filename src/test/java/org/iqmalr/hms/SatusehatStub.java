@@ -19,6 +19,10 @@ final class SatusehatStub {
 
     static final String TOKEN_PATH = "/oauth2/v1/accesstoken";
     static final String BASE_PATH = "/fhir-r4/v1";
+    static final String RME_PATH = "/ssrme/v2/ntl";
+    private static final String CONSENT_LINK = """
+            {"success":true,"data":{"status":"PENDING","verificationUrl":"https://example.test/consent",
+            "expiredAt":"2026-12-19T02:07:24.431244876Z"}}""";
 
     private static final String IHS_BUNDLE = """
             {"resourceType":"Bundle","entry":[{"resource":{"identifier":[
@@ -48,6 +52,10 @@ final class SatusehatStub {
 
     String baseUrl() {
         return "http://127.0.0.1:" + server.getAddress().getPort() + BASE_PATH;
+    }
+
+    String rmeUrl() {
+        return "http://127.0.0.1:" + server.getAddress().getPort() + RME_PATH;
     }
 
     void reset() {
@@ -100,6 +108,8 @@ final class SatusehatStub {
             reply(exchange, failWithStatus, OPERATION_OUTCOME);
         } else if (method.equals("GET")) {
             reply(exchange, 200, IHS_BUNDLE);
+        } else if (path.equals(RME_PATH + "/chl")) {
+            reply(exchange, 200, CONSENT_LINK);
         } else if (method.equals("POST")) {
             String type = path.substring(path.lastIndexOf('/') + 1);
             reply(exchange, 201, "{\"resourceType\":\"%s\",\"id\":\"%s\"}".formatted(type, UUID.randomUUID()));

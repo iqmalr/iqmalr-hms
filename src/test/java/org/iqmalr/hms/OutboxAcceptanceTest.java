@@ -1,6 +1,5 @@
 package org.iqmalr.hms;
 
-import org.iqmalr.hms.common.CryptoService;
 import org.iqmalr.hms.integration.OutboxWorker;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,7 +9,6 @@ import org.springframework.http.HttpMethod;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,7 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OutboxAcceptanceTest extends ConcurrencyTestSupport {
     @Autowired OutboxWorker worker;
-    @Autowired CryptoService crypto;
     @Autowired StringRedisTemplate redis;
 
     @BeforeEach
@@ -35,22 +32,6 @@ class OutboxAcceptanceTest extends ConcurrencyTestSupport {
         Clinic clinic = newClinic(10);
         giveCredentials(clinic, clientId);
         return clinic;
-    }
-
-    void giveCredentials(Clinic clinic, String clientId) {
-        jdbc.update("""
-                UPDATE m_facility SET satusehat_organization_id = ?, satusehat_client_id = ?, satusehat_client_secret_encrypted = ?
-                WHERE id = ?::uuid""", "org-" + clientId, clientId, crypto.encrypt("secret-" + clientId), clinic.facilityId());
-        jdbc.update("UPDATE m_department SET satusehat_location_id = 'loc-1' WHERE id = ?::uuid", clinic.departmentId());
-        jdbc.update("""
-                UPDATE m_practitioner SET satusehat_practitioner_id = 'prac-1'
-                WHERE id = (SELECT practitioner_id FROM m_practice_schedule WHERE id = ?::uuid)""", clinic.scheduleId());
-    }
-
-    String patientWithNik(Clinic clinic) throws Exception {
-        Map<String, Object> body = new HashMap<>(patientBody());
-        body.put("nik", "%016d".formatted(3_300_000_000_000_000L + SEQUENCE.incrementAndGet()));
-        return post(201, "/api/v1/patients", clinic.registration(), body).path("id").asString();
     }
 
     String completedWithNik(Clinic clinic) throws Exception {
