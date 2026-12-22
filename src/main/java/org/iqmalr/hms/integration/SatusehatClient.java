@@ -17,6 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
@@ -24,6 +25,9 @@ import java.util.function.Function;
 @Component
 public class SatusehatClient {
     public record Credentials(UUID facilityId, String clientId, String clientSecret) {
+    }
+
+    public record ConsentLink(String verificationUrl, String status, OffsetDateTime expiredAt) {
     }
 
     private static final String TOKEN_KEY_PREFIX = "satusehat:token:";
@@ -38,10 +42,12 @@ public class SatusehatClient {
     private final JsonMapper json;
     private final String authUrl;
     private final String baseUrl;
+    private final String rmeBaseUrl;
 
     public SatusehatClient(StringRedisTemplate redis, JsonMapper json,
                            @Value("${iqmalrhms.satusehat.auth-url}") String authUrl,
                            @Value("${iqmalrhms.satusehat.base-url}") String baseUrl,
+                           @Value("${iqmalrhms.satusehat.rme-base-url}") String rmeBaseUrl,
                            @Value("${iqmalrhms.satusehat.timeout-ms:10000}") long timeoutMillis) {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofMillis(timeoutMillis)).build());
@@ -51,6 +57,7 @@ public class SatusehatClient {
         this.json = json;
         this.authUrl = authUrl;
         this.baseUrl = baseUrl;
+        this.rmeBaseUrl = rmeBaseUrl;
     }
 
     public String findIhsNumberByNik(Credentials credentials, String nik) {
@@ -82,6 +89,20 @@ public class SatusehatClient {
 
     public void update(Credentials credentials, String resourceType, String id, Map<String, Object> resource) {
         withToken(credentials, token -> exchange(HttpMethod.PUT, baseUrl + "/" + resourceType + "/" + id, token, resource));
+    }
+
+    public ConsentLink createConsentLink(Credentials credentials, Map<String, Object> body) {
+        return consentLinkFrom(withToken(credentials, token -> exchange(HttpMethod.POST, rmeBaseUrl + "/chl", token, body)));
+    }
+
+    static ConsentLink consentLinkFrom(JsonNode response) {
+        JsonNode data = response.path("data");
+        String url = data.path("verificationUrl").asString(null);
+        if (url == null || url.isBlank()) {
+            throw SatusehatException.temporary("SATUSEHAT returned no verification URL");
+        }
+        String expiredAt = data.path("expiredAt").asString(null);
+        return new ConsentLink(url, data.path("status").asString(null), expiredAt == null ? null : OffsetDateTime.parse(expiredAt));
     }
 
     private JsonNode withToken(Credentials credentials, Function<String, JsonNode> request) {

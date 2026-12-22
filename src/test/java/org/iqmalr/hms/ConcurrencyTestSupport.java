@@ -1,5 +1,6 @@
 package org.iqmalr.hms;
 
+import org.iqmalr.hms.common.CryptoService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -20,6 +21,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -56,6 +58,7 @@ abstract class ConcurrencyTestSupport {
         r.add("iqmalrhms.satusehat.poll-interval-ms", () -> "3600000");
         r.add("iqmalrhms.satusehat.auth-url", SATUSEHAT::authUrl);
         r.add("iqmalrhms.satusehat.base-url", SATUSEHAT::baseUrl);
+        r.add("iqmalrhms.satusehat.rme-base-url", SATUSEHAT::rmeUrl);
     }
 
     static final String PASSWORD = "password-12345";
@@ -69,6 +72,7 @@ abstract class ConcurrencyTestSupport {
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;
     @Autowired JdbcTemplate jdbc;
+    @Autowired CryptoService crypto;
 
     MvcResult send(HttpMethod method, String path, String token, Object body) throws Exception {
         MockHttpServletRequestBuilder builder = request(method, path);
@@ -178,6 +182,22 @@ abstract class ConcurrencyTestSupport {
 
     String newPatient(Clinic clinic) throws Exception {
         return post(201, "/api/v1/patients", clinic.registration(), patientBody()).path("id").asString();
+    }
+
+    void giveCredentials(Clinic clinic, String clientId) {
+        jdbc.update("""
+                UPDATE m_facility SET satusehat_organization_id = ?, satusehat_client_id = ?, satusehat_client_secret_encrypted = ?
+                WHERE id = ?::uuid""", "org-" + clientId, clientId, crypto.encrypt("secret-" + clientId), clinic.facilityId());
+        jdbc.update("UPDATE m_department SET satusehat_location_id = 'loc-1' WHERE id = ?::uuid", clinic.departmentId());
+        jdbc.update("""
+                UPDATE m_practitioner SET satusehat_practitioner_id = 'prac-1'
+                WHERE id = (SELECT practitioner_id FROM m_practice_schedule WHERE id = ?::uuid)""", clinic.scheduleId());
+    }
+
+    String patientWithNik(Clinic clinic) throws Exception {
+        Map<String, Object> body = new HashMap<>(patientBody());
+        body.put("nik", "%016d".formatted(3_300_000_000_000_000L + SEQUENCE.incrementAndGet()));
+        return post(201, "/api/v1/patients", clinic.registration(), body).path("id").asString();
     }
 
     Map<String, Object> visitBody(Clinic clinic, String patientId) {

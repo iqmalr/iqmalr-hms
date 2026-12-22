@@ -3,8 +3,11 @@ package org.iqmalr.hms.integration;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.OffsetDateTime;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class SatusehatClientTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -33,5 +36,24 @@ class SatusehatClientTest {
     @Test
     void emptyBundleHasNoIhsNumber() {
         assertNull(SatusehatClient.ihsNumberFrom(JSON.readTree("{\"entry\": []}")));
+    }
+
+    @Test
+    void readsTheConsentLink() {
+        String response = """
+                {"data": {"verificationUrl": "https://example.test/consent", "status": "PENDING",
+                          "expiredAt": "2026-12-19T02:07:24.431244876Z"}}""";
+
+        SatusehatClient.ConsentLink link = SatusehatClient.consentLinkFrom(JSON.readTree(response));
+
+        assertEquals("https://example.test/consent", link.verificationUrl());
+        assertEquals("PENDING", link.status());
+        assertEquals(OffsetDateTime.parse("2026-12-19T02:07:24.431244876Z"), link.expiredAt());
+    }
+
+    @Test
+    void aResponseWithoutVerificationUrlIsAFailure() {
+        assertThrows(SatusehatException.class,
+                () -> SatusehatClient.consentLinkFrom(JSON.readTree("{\"success\": false}")));
     }
 }
