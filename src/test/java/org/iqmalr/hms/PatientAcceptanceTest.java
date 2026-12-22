@@ -104,7 +104,7 @@ class PatientAcceptanceTest extends ConcurrencyTestSupport {
 
         assertEquals(first.path("id").asString(),
                 get(200, PATH + "?mrn=" + first.path("mrn").asString(), clinic.nurse()).path("content").path(0).path("id").asString());
-        String byName = PATH + "?name=" + name.replace(" ", "%20") + "&birthDate=1993-03-03&size=1&sort=mrn&page=";
+        String byName = PATH + "?name=" + name + "&birthDate=1993-03-03&size=1&sort=mrn&page=";
         JsonNode firstPage = get(200, byName + 0, clinic.nurse()).path("content");
         JsonNode secondPage = get(200, byName + 1, clinic.nurse()).path("content");
         assertEquals(1, firstPage.size());
@@ -112,7 +112,7 @@ class PatientAcceptanceTest extends ConcurrencyTestSupport {
         assertEquals(first.path("id").asString(), firstPage.path(0).path("id").asString());
         assertFalse(firstPage.path(0).path("id").asString().equals(secondPage.path(0).path("id").asString()));
         assertEquals(0, get(200, byName + 2, clinic.nurse()).path("content").size());
-        assertEquals(0, get(200, PATH + "?name=" + name.replace(" ", "%20") + "&birthDate=1999-09-09", clinic.nurse()).path("content").size());
+        assertEquals(0, get(200, PATH + "?name=" + name + "&birthDate=1999-09-09", clinic.nurse()).path("content").size());
     }
 
     @Test
