@@ -19,6 +19,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -36,6 +37,9 @@ public class OutboxWorker {
     }
 
     private record ProcedureRow(UUID id, String code, String name) {
+    }
+
+    private record AllergyRow(UUID id, String code, String display, String category, Instant recordedAt) {
     }
 
     private record Timeline(Instant arrived, Instant inProgress, Instant consultationEnded, Instant finished) {
@@ -178,6 +182,12 @@ public class OutboxWorker {
             jdbc.update("UPDATE t_procedure SET satusehat_id = ? WHERE id = ?", procedureId, procedure.id());
         }
 
+        for (AllergyRow allergy : unsentAllergies((UUID) row.get("patient_id"))) {
+            String allergyId = client.create(credentials, "AllergyIntolerance", allergyResource(allergy, ihsNumber, patientName,
+                    practitionerId, encounterSatusehatId));
+            jdbc.update("UPDATE m_patient_allergy SET satusehat_id = ? WHERE id = ?", allergyId, allergy.id());
+        }
+
         client.update(credentials, "Encounter", encounterSatusehatId,
                 finished(encounter, encounterSatusehatId, timeline, diagnosisReferences));
     }
@@ -235,6 +245,18 @@ public class OutboxWorker {
                         ORDER BY s.icd9_code""",
                 (row, index) -> new ProcedureRow(row.getObject("id", UUID.class), row.getString("icd9_code"), row.getString("name")),
                 encounterId);
+    }
+
+    private List<AllergyRow> unsentAllergies(UUID patientId) {
+        return jdbc.query("""
+                        SELECT a.id, a.snomed_code, COALESCE(a.substance_text, m.name, a.snomed_code) AS display, a.category, a.created_at
+                        FROM m_patient_allergy a
+                        LEFT JOIN m_medicine m ON m.id = a.medicine_id
+                        WHERE a.patient_id = ? AND a.satusehat_id IS NULL AND a.snomed_code IS NOT NULL
+                        ORDER BY a.created_at""",
+                (row, index) -> new AllergyRow(row.getObject("id", UUID.class), row.getString("snomed_code"), row.getString("display"),
+                        row.getString("category"), row.getObject("created_at", OffsetDateTime.class).toInstant()),
+                patientId);
     }
 
     private Timeline timeline(UUID encounterId) {
@@ -326,6 +348,20 @@ public class OutboxWorker {
         resource.put("encounter", Map.of("reference", "Encounter/" + encounterSatusehatId));
         resource.put("performedPeriod", period(timeline.inProgress(), timeline.consultationEnded()));
         resource.put("performer", List.of(Map.of("actor", Map.of("reference", "Practitioner/" + practitionerId))));
+        return resource;
+    }
+
+    private static Map<String, Object> allergyResource(AllergyRow allergy, String ihsNumber, String patientName,
+                                                       String practitionerId, String encounterSatusehatId) {
+        Map<String, Object> resource = new LinkedHashMap<>();
+        resource.put("resourceType", "AllergyIntolerance");
+        resource.put("clinicalStatus", coding("http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical", "active", "Active"));
+        resource.put("category", List.of(allergy.category().toLowerCase(Locale.ROOT)));
+        resource.put("code", coding("http://snomed.info/sct", allergy.code(), allergy.display()));
+        resource.put("patient", Map.of("reference", "Patient/" + ihsNumber, "display", patientName));
+        resource.put("encounter", Map.of("reference", "Encounter/" + encounterSatusehatId));
+        resource.put("recordedDate", FHIR_TIME.format(allergy.recordedAt()));
+        resource.put("recorder", Map.of("reference", "Practitioner/" + practitionerId));
         return resource;
     }
 

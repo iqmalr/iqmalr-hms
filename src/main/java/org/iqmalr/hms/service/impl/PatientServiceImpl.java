@@ -1,5 +1,6 @@
 package org.iqmalr.hms.service.impl;
 
+import org.iqmalr.hms.constant.AllergyCategory;
 import org.iqmalr.hms.service.PatientService;
 import org.iqmalr.hms.service.AuditService;
 import org.iqmalr.hms.service.CryptoService;
@@ -112,11 +113,18 @@ public class PatientServiceImpl implements PatientService {
         if (request.medicineId() == null && !StringUtils.hasText(request.substanceText())) {
             throw ApiException.badRequest("Either medicineId or substanceText is required");
         }
+        AllergyCategory category = request.category() == null && request.medicineId() != null
+                ? AllergyCategory.MEDICATION : request.category();
+        if (StringUtils.hasText(request.snomedCode()) && category == null) {
+            throw ApiException.badRequest("category is required with snomedCode");
+        }
         PatientAllergy allergy = new PatientAllergy();
         allergy.setPatientId(patientId);
         allergy.setMedicineId(request.medicineId());
         allergy.setSubstanceText(StringUtils.hasText(request.substanceText()) ? request.substanceText().trim() : null);
         allergy.setNote(request.note());
+        allergy.setSnomedCode(StringUtils.hasText(request.snomedCode()) ? request.snomedCode().trim() : null);
+        allergy.setCategory(category);
         return allergies.save(allergy);
     }
 

@@ -279,6 +279,29 @@ class OutboxAcceptanceTest extends ConcurrencyTestSupport {
     }
 
     @Test
+    void onlyCodedAllergiesAreSentAndOnlyOnce() throws Exception {
+        Clinic clinic = clinicWithCredentials("client-allergies");
+        String patientId = patientWithNik(clinic);
+        String allergies = "/api/v1/patients/" + patientId + "/allergies";
+        post(400, allergies, clinic.nurse(), Map.of("substanceText", "gluten", "snomedCode", "89811004"));
+        post(201, allergies, clinic.nurse(), Map.of("substanceText", "gluten", "snomedCode", "89811004", "category", "FOOD"));
+        post(201, allergies, clinic.nurse(), Map.of("substanceText", "dust"));
+        String encounterId = completedEncounter(clinic, patientId);
+
+        worker.poll();
+
+        assertEquals("SENT", statusOfEvent(encounterId));
+        assertEquals(1, SATUSEHAT.count("POST", "/AllergyIntolerance"));
+
+        SATUSEHAT.reset();
+        jdbc.update("UPDATE t_outbox_event SET status = 'PENDING', next_attempt_at = now() WHERE aggregate_id = ?::uuid", encounterId);
+        worker.poll();
+
+        assertEquals("SENT", statusOfEvent(encounterId));
+        assertEquals(0, SATUSEHAT.count("POST", "/AllergyIntolerance"));
+    }
+
+    @Test
     void workersRunningTogetherNeverSendAnEventTwice() throws Exception {
         Clinic clinic = clinicWithCredentials("client-workers");
         List<String> encounters = new ArrayList<>();
