@@ -8,6 +8,7 @@ import org.iqmalr.hms.repository.UserAccountRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -16,6 +17,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 // First user: there is no public register endpoint, so an empty user table needs env credentials.
+@Order(1)
 @Component
 @RequiredArgsConstructor
 public class AdminSeeder implements ApplicationRunner {

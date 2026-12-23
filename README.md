@@ -45,7 +45,7 @@ In `.env`, set `DATABASE_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`, and `DATA_EN
 docker compose up --build
 ```
 
-The API listens on port 8081 and talks to the SATUSEHAT mock. Set `SWAGGER_ENABLED=true` to open Swagger UI at `http://localhost:8081/swagger-ui.html`. The first admin account comes from `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+The API listens on port 8081 and talks to the SATUSEHAT mock, with sample data when `DEMO_DATA=true`. See [satusehat-integration/README.md](satusehat-integration/README.md). Set `SWAGGER_ENABLED=true` to open Swagger UI at `http://localhost:8081/swagger-ui.html`. The first admin account comes from `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
 
 Mock fault scenarios are described in [wiremock/README.md](wiremock/README.md).
 
