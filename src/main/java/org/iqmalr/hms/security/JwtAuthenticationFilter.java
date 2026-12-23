@@ -5,7 +5,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import org.iqmalr.hms.common.CurrentUser;
 import org.iqmalr.hms.constant.Constant;
 import org.iqmalr.hms.service.TokenBlacklistService;
 import org.springframework.http.HttpHeaders;

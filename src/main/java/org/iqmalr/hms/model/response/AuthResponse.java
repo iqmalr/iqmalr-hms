@@ -15,6 +15,4 @@ public class AuthResponse {
     private UUID facilityId;
     private List<FacilityOption> facilities;
 
-    public record FacilityOption(UUID id, String name) {
-    }
 }

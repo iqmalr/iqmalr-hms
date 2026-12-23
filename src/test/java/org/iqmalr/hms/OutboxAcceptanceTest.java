@@ -1,6 +1,6 @@
 package org.iqmalr.hms;
 
-import org.iqmalr.hms.integration.OutboxWorker;
+import org.iqmalr.hms.scheduler.OutboxWorker;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

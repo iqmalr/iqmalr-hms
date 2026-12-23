@@ -2,7 +2,6 @@ package org.iqmalr.hms.exception;
 
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
-import org.iqmalr.hms.common.ApiException;
 import org.iqmalr.hms.constant.Constant;
 import org.iqmalr.hms.model.response.CommonResponse;
 import org.springframework.dao.DataIntegrityViolationException;

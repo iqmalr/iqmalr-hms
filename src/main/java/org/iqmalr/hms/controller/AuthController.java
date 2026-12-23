@@ -1,5 +1,6 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.model.request.SwitchFacilityRequest;
 import org.iqmalr.hms.constant.ApiBash;
 import org.iqmalr.hms.constant.Constant;
 import org.iqmalr.hms.model.request.AuthRequest;
@@ -46,9 +47,6 @@ public class AuthController {
     @PostMapping(ApiBash.SWITCH_FACILITY)
     public ResponseEntity<CommonResponse<AuthResponse>> switchFacility(@Valid @RequestBody SwitchFacilityRequest request) {
         return CommonResponse.of(HttpStatus.OK, ApiBash.SUCCESS_LOGIN, authService.switchFacility(request.facilityId()));
-    }
-
-    public record SwitchFacilityRequest(@NotNull UUID facilityId) {
     }
 
     @PostMapping(ApiBash.LOGOUT)
