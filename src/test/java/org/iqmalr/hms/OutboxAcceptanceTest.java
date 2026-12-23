@@ -4,11 +4,13 @@ import org.iqmalr.hms.scheduler.OutboxWorker;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpMethod;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,6 +18,7 @@ import java.util.concurrent.Callable;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OutboxAcceptanceTest extends ConcurrencyTestSupport {
@@ -237,6 +240,42 @@ class OutboxAcceptanceTest extends ConcurrencyTestSupport {
 
         assertEquals("SENT", statusOfEvent(encounterId));
         assertEquals(0, SATUSEHAT.count("POST", "/Observation"));
+    }
+
+    @Test
+    void onlyCodedProceduresAreSentAndOnlyOnce() throws Exception {
+        Clinic clinic = clinicWithCredentials("client-procedures");
+        List<Map<String, Object>> procedures = new ArrayList<>();
+        for (Map<String, Object> service : List.<Map<String, Object>>of(
+                Map.of("name", "Chest x-ray", "category", "PROCEDURE", "price", 1000, "icd9Code", "87.44"),
+                Map.of("name", "Uncoded care", "category", "PROCEDURE", "price", 1000))) {
+            String serviceId = post(201, "/api/v1/services", clinic.admin(), service).path("id").asString();
+            procedures.add(Map.of("serviceId", serviceId, "quantity", 1));
+        }
+        ensureIcd10();
+        String encounterId = encounterInConsultation(clinic, patientWithNik(clinic));
+        Map<String, Object> note = new HashMap<>(noteBody());
+        note.put("procedures", procedures);
+        put(200, "/api/v1/encounters/" + encounterId + "/note", clinic.doctor(), note);
+        post(200, "/api/v1/encounters/" + encounterId + "/note/sign", clinic.doctor(), null);
+        var invoice = invoiceOf(clinic, encounterId).path("invoice");
+        post(201, "/api/v1/invoices/" + invoice.path("id").asString() + "/payments", clinic.cashier(),
+                Map.of("amount", invoice.path("totalAmount").asLong(), "method", "CASH"));
+
+        worker.poll();
+
+        assertEquals("SENT", statusOfEvent(encounterId));
+        assertEquals(1, SATUSEHAT.count("POST", "/Procedure"));
+        assertThrows(DataAccessException.class, () -> jdbc.update("""
+                UPDATE t_procedure SET quantity = 2
+                WHERE note_id = (SELECT id FROM t_clinical_note WHERE encounter_id = ?::uuid)""", encounterId));
+
+        SATUSEHAT.reset();
+        jdbc.update("UPDATE t_outbox_event SET status = 'PENDING', next_attempt_at = now() WHERE aggregate_id = ?::uuid", encounterId);
+        worker.poll();
+
+        assertEquals("SENT", statusOfEvent(encounterId));
+        assertEquals(0, SATUSEHAT.count("POST", "/Procedure"));
     }
 
     @Test

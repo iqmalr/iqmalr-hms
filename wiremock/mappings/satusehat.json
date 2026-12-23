@@ -192,6 +192,24 @@
       }
     },
     {
+      "name": "create Procedure",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/Procedure",
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.code.coding[0].code" },
+          { "matchesJsonPath": "$.subject.reference" },
+          { "matchesJsonPath": "$.encounter.reference" }
+        ]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "Procedure", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
       "name": "finish Encounter",
       "priority": 5,
       "request": {
@@ -212,7 +230,7 @@
     {
       "name": "invalid payload",
       "priority": 9,
-      "request": { "urlPathPattern": "/fhir-r4/v1/(Encounter|Condition|Observation)(/[^/]+)?", "method": "ANY" },
+      "request": { "urlPathPattern": "/fhir-r4/v1/(Encounter|Condition|Observation|Procedure)(/[^/]+)?", "method": "ANY" },
       "response": {
         "status": 400,
         "headers": { "Content-Type": "application/json" },
