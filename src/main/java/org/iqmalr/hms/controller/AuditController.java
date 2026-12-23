@@ -1,7 +1,7 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.service.AuditService;
 import org.iqmalr.hms.entity.AuditLog;
-import org.iqmalr.hms.repository.AuditLogRepository;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.model.response.CommonResponse;
@@ -21,13 +21,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/audit-logs")
 @PreAuthorize("hasRole('ADMIN')")
 public class AuditController {
-    private final AuditLogRepository auditLogs;
+    private final AuditService audit;
 
     @GetMapping
     public ResponseEntity<CommonResponse<Page<AuditLog>>> list(@RequestParam(required = false) String entityType, Pageable pageable) {
-        Page<AuditLog> page = entityType == null
-                ? auditLogs.findAllByOrderByCreatedAtDesc(pageable)
-                : auditLogs.findByEntityTypeOrderByCreatedAtDesc(entityType, pageable);
-        return CommonResponse.of(HttpStatus.OK, "OK", page);
+        return CommonResponse.of(HttpStatus.OK, "OK", audit.list(entityType, pageable));
     }
 }

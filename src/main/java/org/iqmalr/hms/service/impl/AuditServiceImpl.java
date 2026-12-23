@@ -2,6 +2,10 @@ package org.iqmalr.hms.service.impl;
 
 import org.iqmalr.hms.service.AuditService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.iqmalr.hms.entity.AuditLog;
+import org.iqmalr.hms.repository.AuditLogRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.security.Current;
 import org.iqmalr.hms.security.CurrentUser;
@@ -17,6 +21,7 @@ import java.util.UUID;
 public class AuditServiceImpl implements AuditService {
 
     private final JdbcTemplate jdbc;
+    private final AuditLogRepository auditLogs;
 
     @Override
     public void record(String action, String entityType, Object entityId) {
@@ -32,6 +37,13 @@ public class AuditServiceImpl implements AuditService {
                 UUID.randomUUID(), Current.facilityId(), user == null ? null : user.id(),
                 user == null ? null : user.username(), action, entityType,
                 entityId == null ? null : entityId.toString(), patientId, remoteAddress());
+    }
+
+    @Override
+    public Page<AuditLog> list(String entityType, Pageable pageable) {
+        return entityType == null
+                ? auditLogs.findAllByOrderByCreatedAtDesc(pageable)
+                : auditLogs.findByEntityTypeOrderByCreatedAtDesc(entityType, pageable);
     }
 
     private static String remoteAddress() {

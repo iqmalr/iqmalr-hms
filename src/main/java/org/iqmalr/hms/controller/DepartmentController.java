@@ -1,14 +1,11 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.service.DepartmentService;
 import org.iqmalr.hms.model.request.DepartmentRequest;
 import org.iqmalr.hms.entity.Department;
-import org.iqmalr.hms.repository.DepartmentRepository;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
-import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.model.response.CommonResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,39 +20,29 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/departments")
 public class DepartmentController {
-    private final DepartmentRepository departments;
+    private final DepartmentService departments;
 
     @GetMapping
     public ResponseEntity<CommonResponse<List<Department>>> list() {
-        return CommonResponse.of(HttpStatus.OK, "OK", departments.findAll());
+        return CommonResponse.of(HttpStatus.OK, "OK", departments.list());
     }
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CommonResponse<Department>> create(@Valid @RequestBody DepartmentRequest request) {
-        return CommonResponse.of(HttpStatus.CREATED, "Department created", departments.save(apply(new Department(), request)));
+        return CommonResponse.of(HttpStatus.CREATED, "Department created", departments.create(request));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CommonResponse<Department>> update(@PathVariable UUID id, @Valid @RequestBody DepartmentRequest request) {
-        return CommonResponse.of(HttpStatus.OK, "Department updated", departments.save(apply(find(id), request)));
+        return CommonResponse.of(HttpStatus.OK, "Department updated", departments.update(id, request));
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CommonResponse<Void>> delete(@PathVariable UUID id) {
-        departments.delete(find(id));
+        departments.delete(id);
         return CommonResponse.of(HttpStatus.OK, "Department deleted", null);
-    }
-
-    private Department find(UUID id) {
-        return departments.findById(id).orElseThrow(() -> ApiException.notFound("Department"));
-    }
-
-    private static Department apply(Department department, DepartmentRequest request) {
-        department.setName(request.name());
-        department.setSatusehatLocationId(request.satusehatLocationId());
-        return department;
     }
 }

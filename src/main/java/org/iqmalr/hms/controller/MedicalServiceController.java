@@ -1,16 +1,11 @@
 package org.iqmalr.hms.controller;
 
+import org.iqmalr.hms.service.MedicalServiceService;
 import org.iqmalr.hms.model.request.ServiceRequest;
 import org.iqmalr.hms.entity.MedicalService;
-import org.iqmalr.hms.repository.MedicalServiceRepository;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.PositiveOrZero;
-import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
-import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.model.response.CommonResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,40 +20,29 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/services")
 public class MedicalServiceController {
-    private final MedicalServiceRepository services;
+    private final MedicalServiceService services;
 
     @GetMapping
     public ResponseEntity<CommonResponse<List<MedicalService>>> list() {
-        return CommonResponse.of(HttpStatus.OK, "OK", services.findAll());
+        return CommonResponse.of(HttpStatus.OK, "OK", services.list());
     }
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CommonResponse<MedicalService>> create(@Valid @RequestBody ServiceRequest request) {
-        return CommonResponse.of(HttpStatus.CREATED, "Service created", services.save(apply(new MedicalService(), request)));
+        return CommonResponse.of(HttpStatus.CREATED, "Service created", services.create(request));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CommonResponse<MedicalService>> update(@PathVariable UUID id, @Valid @RequestBody ServiceRequest request) {
-        return CommonResponse.of(HttpStatus.OK, "Service updated", services.save(apply(find(id), request)));
+        return CommonResponse.of(HttpStatus.OK, "Service updated", services.update(id, request));
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CommonResponse<Void>> delete(@PathVariable UUID id) {
-        services.delete(find(id));
+        services.delete(id);
         return CommonResponse.of(HttpStatus.OK, "Service deleted", null);
-    }
-
-    private MedicalService find(UUID id) {
-        return services.findById(id).orElseThrow(() -> ApiException.notFound("Service"));
-    }
-
-    private static MedicalService apply(MedicalService service, ServiceRequest request) {
-        service.setName(request.name());
-        service.setCategory(request.category());
-        service.setPrice(request.price());
-        return service;
     }
 }
