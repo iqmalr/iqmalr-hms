@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -28,6 +29,10 @@ public class OutboxWorker {
     }
 
     private record DiagnosisRow(UUID id, String code, String description, String satusehatId) {
+    }
+
+    private record Measurement(UUID vitalSignId, String code, String display, BigDecimal value, String unit, String unitCode,
+                               Instant takenAt) {
     }
 
     private record Timeline(Instant arrived, Instant inProgress, Instant consultationEnded, Instant finished) {
@@ -157,6 +162,13 @@ public class OutboxWorker {
                     "rank", rank++));
         }
 
+        for (Measurement measurement : unsentMeasurements(event.encounterId())) {
+            String observationId = client.create(credentials, "Observation", observationResource(measurement, ihsNumber, patientName,
+                    practitionerId, encounterSatusehatId));
+            jdbc.update("INSERT INTO t_vital_sign_observation (vital_sign_id, loinc_code, satusehat_id) VALUES (?, ?, ?)",
+                    measurement.vitalSignId(), measurement.code(), observationId);
+        }
+
         client.update(credentials, "Encounter", encounterSatusehatId,
                 finished(encounter, encounterSatusehatId, timeline, diagnosisReferences));
     }
@@ -179,6 +191,28 @@ public class OutboxWorker {
                         ORDER BY dg.is_primary DESC, dg.icd10_code""",
                 (row, index) -> new DiagnosisRow(row.getObject("id", UUID.class), row.getString("icd10_code"),
                         row.getString("description"), row.getString("satusehat_id")),
+                encounterId);
+    }
+
+    private List<Measurement> unsentMeasurements(UUID encounterId) {
+        return jdbc.query("""
+                        SELECT v.id, v.created_at, m.code, m.display, m.value, m.unit, m.unit_code
+                        FROM t_vital_sign v
+                        CROSS JOIN LATERAL (VALUES
+                            ('8867-4', 'Heart rate', v.heart_rate::numeric, 'beats/min', '/min'),
+                            ('9279-1', 'Respiratory rate', v.respiratory_rate::numeric, 'breaths/min', '/min'),
+                            ('8480-6', 'Systolic blood pressure', v.systolic::numeric, 'mm[Hg]', 'mm[Hg]'),
+                            ('8462-4', 'Diastolic blood pressure', v.diastolic::numeric, 'mm[Hg]', 'mm[Hg]'),
+                            ('8310-5', 'Body temperature', v.temperature, 'C', 'Cel'),
+                            ('8302-2', 'Body height', v.height, 'cm', 'cm'),
+                            ('29463-7', 'Body weight', v.weight, 'kg', 'kg')
+                        ) AS m (code, display, value, unit, unit_code)
+                        WHERE v.encounter_id = ? AND m.value IS NOT NULL
+                          AND NOT EXISTS (SELECT 1 FROM t_vital_sign_observation o WHERE o.vital_sign_id = v.id AND o.loinc_code = m.code)
+                        ORDER BY v.created_at, m.code""",
+                (row, index) -> new Measurement(row.getObject("id", UUID.class), row.getString("code"), row.getString("display"),
+                        row.getBigDecimal("value"), row.getString("unit"), row.getString("unit_code"),
+                        row.getObject("created_at", OffsetDateTime.class).toInstant()),
                 encounterId);
     }
 
@@ -242,6 +276,22 @@ public class OutboxWorker {
         resource.put("code", coding("http://hl7.org/fhir/sid/icd-10", diagnosis.code(), diagnosis.description()));
         resource.put("subject", Map.of("reference", "Patient/" + ihsNumber, "display", patientName));
         resource.put("encounter", Map.of("reference", "Encounter/" + encounterSatusehatId));
+        return resource;
+    }
+
+    private static Map<String, Object> observationResource(Measurement measurement, String ihsNumber, String patientName,
+                                                           String practitionerId, String encounterSatusehatId) {
+        Map<String, Object> resource = new LinkedHashMap<>();
+        resource.put("resourceType", "Observation");
+        resource.put("status", "final");
+        resource.put("category", List.of(coding("http://terminology.hl7.org/CodeSystem/observation-category", "vital-signs", "Vital Signs")));
+        resource.put("code", coding("http://loinc.org", measurement.code(), measurement.display()));
+        resource.put("subject", Map.of("reference", "Patient/" + ihsNumber, "display", patientName));
+        resource.put("performer", List.of(Map.of("reference", "Practitioner/" + practitionerId)));
+        resource.put("encounter", Map.of("reference", "Encounter/" + encounterSatusehatId));
+        resource.put("effectiveDateTime", FHIR_TIME.format(measurement.takenAt()));
+        resource.put("valueQuantity", Map.of("value", measurement.value(), "unit", measurement.unit(),
+                "system", "http://unitsofmeasure.org", "code", measurement.unitCode()));
         return resource;
     }
 

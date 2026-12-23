@@ -219,6 +219,27 @@ class OutboxAcceptanceTest extends ConcurrencyTestSupport {
     }
 
     @Test
+    void eachFilledVitalSignIsSentOnceAsAnObservation() throws Exception {
+        Clinic clinic = clinicWithCredentials("client-vitals");
+        String encounterId = completedWithNik(clinic);
+        jdbc.update("""
+                INSERT INTO t_vital_sign (id, facility_id, encounter_id, systolic, diastolic, temperature, created_at)
+                VALUES (gen_random_uuid(), ?::uuid, ?::uuid, 120, 80, 36.7, now())""", clinic.facilityId(), encounterId);
+
+        worker.poll();
+
+        assertEquals(List.of("GET Patient", "POST Encounter", "POST Condition",
+                "POST Observation", "POST Observation", "POST Observation", "PUT Encounter"), resourceCalls());
+
+        SATUSEHAT.reset();
+        jdbc.update("UPDATE t_outbox_event SET status = 'PENDING', next_attempt_at = now() WHERE aggregate_id = ?::uuid", encounterId);
+        worker.poll();
+
+        assertEquals("SENT", statusOfEvent(encounterId));
+        assertEquals(0, SATUSEHAT.count("POST", "/Observation"));
+    }
+
+    @Test
     void workersRunningTogetherNeverSendAnEventTwice() throws Exception {
         Clinic clinic = clinicWithCredentials("client-workers");
         List<String> encounters = new ArrayList<>();
