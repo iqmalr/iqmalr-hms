@@ -42,6 +42,11 @@ public class OutboxWorker {
     private record AllergyRow(UUID id, String code, String display, String category, Instant recordedAt) {
     }
 
+    private record MedicationRow(UUID itemId, UUID prescriptionId, String kfaCode, String name, String unit, String instructions,
+                                 int prescribedQuantity, int dispensedQuantity, Instant prescribedAt, Instant dispensedAt,
+                                 String requestId, String dispenseId) {
+    }
+
     private record Timeline(Instant arrived, Instant inProgress, Instant consultationEnded, Instant finished) {
     }
 
@@ -188,6 +193,20 @@ public class OutboxWorker {
             jdbc.update("UPDATE m_patient_allergy SET satusehat_id = ? WHERE id = ?", allergyId, allergy.id());
         }
 
+        for (MedicationRow medication : medications(event.encounterId())) {
+            String requestId = medication.requestId();
+            if (requestId == null) {
+                requestId = client.create(credentials, "MedicationRequest", medicationRequestResource(medication, organizationId,
+                        ihsNumber, patientName, practitionerId, encounterSatusehatId));
+                jdbc.update("UPDATE t_prescription_item SET satusehat_request_id = ? WHERE id = ?", requestId, medication.itemId());
+            }
+            if (medication.dispenseId() == null && medication.dispensedQuantity() > 0 && medication.kfaCode().startsWith("93")) {
+                String dispenseId = client.create(credentials, "MedicationDispense", medicationDispenseResource(medication,
+                        organizationId, ihsNumber, patientName, encounterSatusehatId, requestId));
+                jdbc.update("UPDATE t_prescription_item SET satusehat_dispense_id = ? WHERE id = ?", dispenseId, medication.itemId());
+            }
+        }
+
         client.update(credentials, "Encounter", encounterSatusehatId,
                 finished(encounter, encounterSatusehatId, timeline, diagnosisReferences));
     }
@@ -257,6 +276,27 @@ public class OutboxWorker {
                 (row, index) -> new AllergyRow(row.getObject("id", UUID.class), row.getString("snomed_code"), row.getString("display"),
                         row.getString("category"), row.getObject("created_at", OffsetDateTime.class).toInstant()),
                 patientId);
+    }
+
+    private List<MedicationRow> medications(UUID encounterId) {
+        return jdbc.query("""
+                        SELECT i.id, p.id AS prescription_id, m.kfa_code, m.name, m.unit, i.instructions, i.quantity,
+                               (SELECT COALESCE(sum(d.quantity), 0) FROM t_dispense_item d WHERE d.prescription_item_id = i.id) AS dispensed,
+                               p.created_at, p.dispensed_at, i.satusehat_request_id, i.satusehat_dispense_id
+                        FROM t_prescription p
+                        JOIN t_prescription_item i ON i.prescription_id = p.id
+                        JOIN m_medicine m ON m.id = i.medicine_id
+                        WHERE p.encounter_id = ? AND i.compound_group IS NULL AND m.kfa_code ~ '^9[23][0-9]{6}$'
+                        ORDER BY i.created_at, i.id""",
+                (row, index) -> {
+                    OffsetDateTime dispensedAt = row.getObject("dispensed_at", OffsetDateTime.class);
+                    return new MedicationRow(row.getObject("id", UUID.class), row.getObject("prescription_id", UUID.class),
+                            row.getString("kfa_code"), row.getString("name"), row.getString("unit"), row.getString("instructions"),
+                            row.getInt("quantity"), row.getInt("dispensed"),
+                            row.getObject("created_at", OffsetDateTime.class).toInstant(),
+                            dispensedAt == null ? null : dispensedAt.toInstant(),
+                            row.getString("satusehat_request_id"), row.getString("satusehat_dispense_id"));
+                }, encounterId);
     }
 
     private Timeline timeline(UUID encounterId) {
@@ -363,6 +403,68 @@ public class OutboxWorker {
         resource.put("recordedDate", FHIR_TIME.format(allergy.recordedAt()));
         resource.put("recorder", Map.of("reference", "Practitioner/" + practitionerId));
         return resource;
+    }
+
+    private static Map<String, Object> medicationRequestResource(MedicationRow medication, String organizationId, String ihsNumber,
+                                                                 String patientName, String practitionerId, String encounterSatusehatId) {
+        Map<String, Object> resource = medicationResource("MedicationRequest", medication, organizationId);
+        resource.put("status", "completed");
+        resource.put("intent", "order");
+        resource.put("subject", Map.of("reference", "Patient/" + ihsNumber, "display", patientName));
+        resource.put("encounter", Map.of("reference", "Encounter/" + encounterSatusehatId));
+        resource.put("authoredOn", FHIR_TIME.format(medication.prescribedAt()));
+        resource.put("requester", Map.of("reference", "Practitioner/" + practitionerId));
+        dosage(resource, medication);
+        resource.put("dispenseRequest", Map.of(
+                "quantity", quantity(medication.prescribedQuantity(), medication.unit()),
+                "performer", Map.of("reference", "Organization/" + organizationId)));
+        resource.put("substitution", Map.of("allowedBoolean", false));
+        return resource;
+    }
+
+    private static Map<String, Object> medicationDispenseResource(MedicationRow medication, String organizationId, String ihsNumber,
+                                                                  String patientName, String encounterSatusehatId, String requestId) {
+        Map<String, Object> resource = medicationResource("MedicationDispense", medication, organizationId);
+        resource.put("status", "completed");
+        resource.put("subject", Map.of("reference", "Patient/" + ihsNumber, "display", patientName));
+        resource.put("context", Map.of("reference", "Encounter/" + encounterSatusehatId));
+        resource.put("performer", List.of(Map.of("actor", Map.of("reference", "Organization/" + organizationId))));
+        resource.put("authorizingPrescription", List.of(Map.of("reference", "MedicationRequest/" + requestId)));
+        resource.put("quantity", quantity(medication.dispensedQuantity(), medication.unit()));
+        resource.put("whenHandedOver", FHIR_TIME.format(medication.dispensedAt()));
+        dosage(resource, medication);
+        resource.put("substitution", Map.of("wasSubstituted", false));
+        return resource;
+    }
+
+    private static Map<String, Object> medicationResource(String resourceType, MedicationRow medication, String organizationId) {
+        Map<String, Object> contained = new LinkedHashMap<>();
+        contained.put("resourceType", "Medication");
+        contained.put("id", medication.itemId().toString());
+        contained.put("extension", List.of(Map.of(
+                "url", "https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType",
+                "valueCodeableConcept", coding("https://terminology.kemkes.go.id/CodeSystem/medication-type", "NC", "Non-compound"))));
+        contained.put("code", coding("http://sys-ids.kemkes.go.id/kfa", medication.kfaCode(), medication.name()));
+        Map<String, Object> resource = new LinkedHashMap<>();
+        resource.put("resourceType", resourceType);
+        resource.put("contained", List.of(contained));
+        resource.put("identifier", List.of(
+                Map.of("system", "http://sys-ids.kemkes.go.id/prescription/" + organizationId, "use", "official",
+                        "value", medication.prescriptionId().toString()),
+                Map.of("system", "http://sys-ids.kemkes.go.id/prescription-item/" + organizationId, "use", "official",
+                        "value", medication.itemId().toString())));
+        resource.put("medicationReference", Map.of("reference", "#" + medication.itemId(), "display", medication.name()));
+        return resource;
+    }
+
+    private static void dosage(Map<String, Object> resource, MedicationRow medication) {
+        if (medication.instructions() != null && !medication.instructions().isBlank()) {
+            resource.put("dosageInstruction", List.of(Map.of("sequence", 1, "text", medication.instructions())));
+        }
+    }
+
+    private static Map<String, Object> quantity(int value, String unit) {
+        return Map.of("value", value, "unit", unit);
     }
 
     private static Map<String, Object> coding(String system, String code, String display) {

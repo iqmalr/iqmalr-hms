@@ -25,10 +25,10 @@ flowchart LR
 |---|---|
 | OAuth token per facility, cached in Redis | Built |
 | Patient IHS number lookup by NIK | Built |
-| `Encounter`, `Condition`, vital sign `Observation`, ICD-9-CM coded `Procedure`, and SNOMED coded `AllergyIntolerance` submission | Built, tested against the WireMock mock |
+| `Encounter`, `Condition`, vital sign `Observation`, ICD-9-CM coded `Procedure`, SNOMED coded `AllergyIntolerance`, and non-compounded `MedicationRequest` and `MedicationDispense` submission | Built, tested against the WireMock mock |
 | National EMR consent link (`chl`) | Built, verified on the staging sandbox |
 | National EMR access (`shl`) | Not built: the sandbox rejects the test practitioner's license (SIP) |
-| `Medication` | Not built |
+| Compounded medicines | Not built |
 
 ## Run locally
 
