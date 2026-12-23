@@ -228,6 +228,42 @@
       }
     },
     {
+      "name": "create MedicationRequest",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/MedicationRequest",
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.contained[0].code.coding[0].code" },
+          { "matchesJsonPath": "$.medicationReference.reference" },
+          { "matchesJsonPath": "$.subject.reference" }
+        ]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "MedicationRequest", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
+      "name": "create MedicationDispense",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/MedicationDispense",
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.contained[0].code.coding[0].code" },
+          { "matchesJsonPath": "$.medicationReference.reference" },
+          { "matchesJsonPath": "$.subject.reference" }
+        ]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "MedicationDispense", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
       "name": "finish Encounter",
       "priority": 5,
       "request": {
@@ -248,7 +284,7 @@
     {
       "name": "invalid payload",
       "priority": 9,
-      "request": { "urlPathPattern": "/fhir-r4/v1/(Encounter|Condition|Observation|Procedure|AllergyIntolerance)(/[^/]+)?", "method": "ANY" },
+      "request": { "urlPathPattern": "/fhir-r4/v1/(Encounter|Condition|Observation|Procedure|AllergyIntolerance|MedicationRequest|MedicationDispense)(/[^/]+)?", "method": "ANY" },
       "response": {
         "status": 400,
         "headers": { "Content-Type": "application/json" },

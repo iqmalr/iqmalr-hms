@@ -302,6 +302,36 @@ class OutboxAcceptanceTest extends ConcurrencyTestSupport {
     }
 
     @Test
+    void dispensedMedicinesWithAKfaCodeAreSentOnce() throws Exception {
+        Clinic clinic = clinicWithCredentials("client-medication");
+        post(400, "/api/v1/medicines", clinic.pharmacist(), Map.of("name", "Bad code", "unit", "tablet", "kfaCode", "123"));
+        String medicine = stockedMedicine(clinic, 1000, 10);
+        put(200, "/api/v1/medicines/" + medicine, clinic.pharmacist(),
+                Map.of("name", "Coded medicine", "unit", "tablet", "kfaCode", "93001019"));
+        String encounterId = encounterInPharmacy(clinic, medicine, 3);
+        jdbc.update("UPDATE m_patient SET ihs_number = 'P02478375538' WHERE id = (SELECT patient_id FROM t_encounter WHERE id = ?::uuid)",
+                encounterId);
+        post(200, "/api/v1/encounters/" + encounterId + "/prescription/dispense", clinic.pharmacist(), null);
+        var invoice = invoiceOf(clinic, encounterId).path("invoice");
+        post(201, "/api/v1/invoices/" + invoice.path("id").asString() + "/payments", clinic.cashier(),
+                Map.of("amount", invoice.path("totalAmount").asLong(), "method", "CASH"));
+
+        worker.poll();
+
+        assertEquals("SENT", statusOfEvent(encounterId));
+        assertEquals(1, SATUSEHAT.count("POST", "/MedicationRequest"));
+        assertEquals(1, SATUSEHAT.count("POST", "/MedicationDispense"));
+
+        SATUSEHAT.reset();
+        jdbc.update("UPDATE t_outbox_event SET status = 'PENDING', next_attempt_at = now() WHERE aggregate_id = ?::uuid", encounterId);
+        worker.poll();
+
+        assertEquals("SENT", statusOfEvent(encounterId));
+        assertEquals(0, SATUSEHAT.count("POST", "/MedicationRequest"));
+        assertEquals(0, SATUSEHAT.count("POST", "/MedicationDispense"));
+    }
+
+    @Test
     void workersRunningTogetherNeverSendAnEventTwice() throws Exception {
         Clinic clinic = clinicWithCredentials("client-workers");
         List<String> encounters = new ArrayList<>();
