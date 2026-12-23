@@ -210,6 +210,24 @@
       }
     },
     {
+      "name": "create AllergyIntolerance",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/AllergyIntolerance",
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.code.coding[0].code" },
+          { "matchesJsonPath": "$.patient.reference" },
+          { "matchesJsonPath": "$.encounter.reference" }
+        ]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "AllergyIntolerance", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
       "name": "finish Encounter",
       "priority": 5,
       "request": {
@@ -230,7 +248,7 @@
     {
       "name": "invalid payload",
       "priority": 9,
-      "request": { "urlPathPattern": "/fhir-r4/v1/(Encounter|Condition|Observation|Procedure)(/[^/]+)?", "method": "ANY" },
+      "request": { "urlPathPattern": "/fhir-r4/v1/(Encounter|Condition|Observation|Procedure|AllergyIntolerance)(/[^/]+)?", "method": "ANY" },
       "response": {
         "status": 400,
         "headers": { "Content-Type": "application/json" },
