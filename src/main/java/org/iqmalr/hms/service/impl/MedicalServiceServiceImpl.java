@@ -43,6 +43,7 @@ public class MedicalServiceServiceImpl implements MedicalServiceService {
         service.setName(request.name());
         service.setCategory(request.category());
         service.setPrice(request.price());
+        service.setIcd9Code(request.icd9Code());
         return service;
     }
 }

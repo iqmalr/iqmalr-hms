@@ -35,6 +35,9 @@ public class OutboxWorker {
                                Instant takenAt) {
     }
 
+    private record ProcedureRow(UUID id, String code, String name) {
+    }
+
     private record Timeline(Instant arrived, Instant inProgress, Instant consultationEnded, Instant finished) {
     }
 
@@ -169,6 +172,12 @@ public class OutboxWorker {
                     measurement.vitalSignId(), measurement.code(), observationId);
         }
 
+        for (ProcedureRow procedure : unsentProcedures(event.encounterId())) {
+            String procedureId = client.create(credentials, "Procedure", procedureResource(procedure, ihsNumber, patientName,
+                    practitionerId, encounterSatusehatId, timeline));
+            jdbc.update("UPDATE t_procedure SET satusehat_id = ? WHERE id = ?", procedureId, procedure.id());
+        }
+
         client.update(credentials, "Encounter", encounterSatusehatId,
                 finished(encounter, encounterSatusehatId, timeline, diagnosisReferences));
     }
@@ -213,6 +222,18 @@ public class OutboxWorker {
                 (row, index) -> new Measurement(row.getObject("id", UUID.class), row.getString("code"), row.getString("display"),
                         row.getBigDecimal("value"), row.getString("unit"), row.getString("unit_code"),
                         row.getObject("created_at", OffsetDateTime.class).toInstant()),
+                encounterId);
+    }
+
+    private List<ProcedureRow> unsentProcedures(UUID encounterId) {
+        return jdbc.query("""
+                        SELECT pc.id, s.icd9_code, s.name
+                        FROM t_procedure pc
+                        JOIN t_clinical_note n ON n.id = pc.note_id
+                        JOIN m_service s ON s.id = pc.service_id
+                        WHERE n.encounter_id = ? AND pc.satusehat_id IS NULL AND btrim(s.icd9_code) <> ''
+                        ORDER BY s.icd9_code""",
+                (row, index) -> new ProcedureRow(row.getObject("id", UUID.class), row.getString("icd9_code"), row.getString("name")),
                 encounterId);
     }
 
@@ -292,6 +313,19 @@ public class OutboxWorker {
         resource.put("effectiveDateTime", FHIR_TIME.format(measurement.takenAt()));
         resource.put("valueQuantity", Map.of("value", measurement.value(), "unit", measurement.unit(),
                 "system", "http://unitsofmeasure.org", "code", measurement.unitCode()));
+        return resource;
+    }
+
+    private static Map<String, Object> procedureResource(ProcedureRow procedure, String ihsNumber, String patientName,
+                                                         String practitionerId, String encounterSatusehatId, Timeline timeline) {
+        Map<String, Object> resource = new LinkedHashMap<>();
+        resource.put("resourceType", "Procedure");
+        resource.put("status", "completed");
+        resource.put("code", coding("http://hl7.org/fhir/sid/icd-9-cm", procedure.code(), procedure.name()));
+        resource.put("subject", Map.of("reference", "Patient/" + ihsNumber, "display", patientName));
+        resource.put("encounter", Map.of("reference", "Encounter/" + encounterSatusehatId));
+        resource.put("performedPeriod", period(timeline.inProgress(), timeline.consultationEnded()));
+        resource.put("performer", List.of(Map.of("actor", Map.of("reference", "Practitioner/" + practitionerId))));
         return resource;
     }
 
