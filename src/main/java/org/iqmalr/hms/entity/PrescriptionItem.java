@@ -24,5 +24,9 @@ public class PrescriptionItem extends FacilityEntity {
     @Column(updatable = false)
     private String compoundGroup;
     @Column(updatable = false)
+    private Integer compoundQuantity;
+    @Column(updatable = false)
+    private String compoundForm;
+    @Column(updatable = false)
     private String allergyOverrideReason;
 }

@@ -332,6 +332,47 @@ class OutboxAcceptanceTest extends ConcurrencyTestSupport {
     }
 
     @Test
+    void aCompoundIsSentAsOneRequestAndOneDispense() throws Exception {
+        Clinic clinic = clinicWithCredentials("client-compound");
+        List<String> medicines = new ArrayList<>();
+        for (String code : List.of("93001019", "93015993")) {
+            String medicine = stockedMedicine(clinic, 1000, 10);
+            put(200, "/api/v1/medicines/" + medicine, clinic.pharmacist(), Map.of("name", code, "unit", "tablet", "kfaCode", code));
+            medicines.add(medicine);
+        }
+        ensureIcd10();
+        String patientId = patientWithNik(clinic);
+        String encounterId = encounterInConsultation(clinic, patientId);
+        String base = "/api/v1/encounters/" + encounterId;
+        put(200, base + "/note", clinic.doctor(), noteBody());
+        Map<String, Object> first = Map.of("medicineId", medicines.get(0), "quantity", 5, "compoundGroup", "A",
+                "compoundQuantity", 10, "compoundForm", "CAP");
+        put(400, base + "/prescription", clinic.doctor(), Map.of("items",
+                List.of(first, Map.of("medicineId", medicines.get(1), "quantity", 5, "compoundGroup", "A"))));
+        Map<String, Object> second = new HashMap<>(first);
+        second.put("medicineId", medicines.get(1));
+        put(200, base + "/prescription", clinic.doctor(), Map.of("items", List.of(first, second)));
+        post(200, base + "/note/sign", clinic.doctor(), null);
+        post(200, base + "/prescription/dispense", clinic.pharmacist(), null);
+        var invoice = invoiceOf(clinic, encounterId).path("invoice");
+        post(201, "/api/v1/invoices/" + invoice.path("id").asString() + "/payments", clinic.cashier(),
+                Map.of("amount", invoice.path("totalAmount").asLong(), "method", "CASH"));
+
+        worker.poll();
+
+        assertEquals("SENT", statusOfEvent(encounterId));
+        assertEquals(1, SATUSEHAT.count("POST", "/MedicationRequest"));
+        assertEquals(1, SATUSEHAT.count("POST", "/MedicationDispense"));
+
+        SATUSEHAT.reset();
+        jdbc.update("UPDATE t_outbox_event SET status = 'PENDING', next_attempt_at = now() WHERE aggregate_id = ?::uuid", encounterId);
+        worker.poll();
+
+        assertEquals(0, SATUSEHAT.count("POST", "/MedicationRequest"));
+        assertEquals(0, SATUSEHAT.count("POST", "/MedicationDispense"));
+    }
+
+    @Test
     void workersRunningTogetherNeverSendAnEventTwice() throws Exception {
         Clinic clinic = clinicWithCredentials("client-workers");
         List<String> encounters = new ArrayList<>();

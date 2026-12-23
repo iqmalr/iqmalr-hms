@@ -11,6 +11,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Component
@@ -44,13 +46,25 @@ public class OutboxWorker {
 
     private record MedicationRow(UUID itemId, UUID prescriptionId, String kfaCode, String name, String unit, String instructions,
                                  int prescribedQuantity, int dispensedQuantity, Instant prescribedAt, Instant dispensedAt,
-                                 String requestId, String dispenseId) {
+                                 String requestId, String dispenseId, String form, List<Ingredient> ingredients) {
+        boolean compound() {
+            return !ingredients.isEmpty();
+        }
+
+        boolean dispensable() {
+            return compound() ? ingredients.stream().allMatch(ingredient -> ingredient.kfaCode().startsWith("93")) : kfaCode.startsWith("93");
+        }
+    }
+
+    private record Ingredient(String kfaCode, String name, String unit, int quantity) {
     }
 
     private record Timeline(Instant arrived, Instant inProgress, Instant consultationEnded, Instant finished) {
     }
 
     private static final DateTimeFormatter FHIR_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx").withZone(ZoneOffset.UTC);
+    private static final String KFA_SYSTEM = "http://sys-ids.kemkes.go.id/kfa";
+    private static final String DRUG_FORM_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm";
     private static final Duration LEASE = Duration.ofMinutes(5);
     private static final Duration MAX_BACKOFF = Duration.ofHours(1);
     private static final int BATCH_SIZE = 10;
@@ -193,14 +207,16 @@ public class OutboxWorker {
             jdbc.update("UPDATE m_patient_allergy SET satusehat_id = ? WHERE id = ?", allergyId, allergy.id());
         }
 
-        for (MedicationRow medication : medications(event.encounterId())) {
+        List<MedicationRow> prescribed = new ArrayList<>(medications(event.encounterId()));
+        prescribed.addAll(compounds(event.encounterId()));
+        for (MedicationRow medication : prescribed) {
             String requestId = medication.requestId();
             if (requestId == null) {
                 requestId = client.create(credentials, "MedicationRequest", medicationRequestResource(medication, organizationId,
                         ihsNumber, patientName, practitionerId, encounterSatusehatId));
                 jdbc.update("UPDATE t_prescription_item SET satusehat_request_id = ? WHERE id = ?", requestId, medication.itemId());
             }
-            if (medication.dispenseId() == null && medication.dispensedQuantity() > 0 && medication.kfaCode().startsWith("93")) {
+            if (medication.dispenseId() == null && medication.dispensedQuantity() > 0 && medication.dispensable()) {
                 String dispenseId = client.create(credentials, "MedicationDispense", medicationDispenseResource(medication,
                         organizationId, ihsNumber, patientName, encounterSatusehatId, requestId));
                 jdbc.update("UPDATE t_prescription_item SET satusehat_dispense_id = ? WHERE id = ?", dispenseId, medication.itemId());
@@ -295,8 +311,39 @@ public class OutboxWorker {
                             row.getInt("quantity"), row.getInt("dispensed"),
                             row.getObject("created_at", OffsetDateTime.class).toInstant(),
                             dispensedAt == null ? null : dispensedAt.toInstant(),
-                            row.getString("satusehat_request_id"), row.getString("satusehat_dispense_id"));
+                            row.getString("satusehat_request_id"), row.getString("satusehat_dispense_id"), null, List.of());
                 }, encounterId);
+    }
+
+    private List<MedicationRow> compounds(UUID encounterId) {
+        Map<String, List<Map<String, Object>>> groups = jdbc.queryForList("""
+                        SELECT i.id, i.prescription_id, i.compound_group, i.compound_quantity, i.compound_form, i.instructions, i.quantity,
+                               m.kfa_code, m.name, m.unit, p.created_at, p.dispensed_at, i.satusehat_request_id, i.satusehat_dispense_id
+                        FROM t_prescription p
+                        JOIN t_prescription_item i ON i.prescription_id = p.id
+                        JOIN m_medicine m ON m.id = i.medicine_id
+                        WHERE p.encounter_id = ? AND i.compound_quantity IS NOT NULL
+                        ORDER BY i.compound_group, i.created_at, i.id""", encounterId).stream()
+                .collect(Collectors.groupingBy(row -> (String) row.get("compound_group"), LinkedHashMap::new, Collectors.toList()));
+        return groups.entrySet().stream()
+                .filter(group -> group.getValue().stream().allMatch(row -> String.valueOf(row.get("kfa_code")).matches("9[23][0-9]{6}")))
+                .map(group -> compound(group.getKey(), group.getValue()))
+                .toList();
+    }
+
+    private static MedicationRow compound(String group, List<Map<String, Object>> rows) {
+        Map<String, Object> first = rows.getFirst();
+        int quantity = (Integer) first.get("compound_quantity");
+        Timestamp dispensedAt = (Timestamp) first.get("dispensed_at");
+        List<Ingredient> ingredients = rows.stream()
+                .map(row -> new Ingredient((String) row.get("kfa_code"), (String) row.get("name"), (String) row.get("unit"),
+                        (Integer) row.get("quantity")))
+                .toList();
+        return new MedicationRow((UUID) first.get("id"), (UUID) first.get("prescription_id"), null, "Compound " + group,
+                (String) first.get("compound_form"), (String) first.get("instructions"), quantity, dispensedAt == null ? 0 : quantity,
+                ((Timestamp) first.get("created_at")).toInstant(), dispensedAt == null ? null : dispensedAt.toInstant(),
+                (String) first.get("satusehat_request_id"), (String) first.get("satusehat_dispense_id"),
+                (String) first.get("compound_form"), ingredients);
     }
 
     private Timeline timeline(UUID encounterId) {
@@ -416,7 +463,7 @@ public class OutboxWorker {
         resource.put("requester", Map.of("reference", "Practitioner/" + practitionerId));
         dosage(resource, medication);
         resource.put("dispenseRequest", Map.of(
-                "quantity", quantity(medication.prescribedQuantity(), medication.unit()),
+                "quantity", quantity(medication, medication.prescribedQuantity()),
                 "performer", Map.of("reference", "Organization/" + organizationId)));
         resource.put("substitution", Map.of("allowedBoolean", false));
         return resource;
@@ -430,7 +477,7 @@ public class OutboxWorker {
         resource.put("context", Map.of("reference", "Encounter/" + encounterSatusehatId));
         resource.put("performer", List.of(Map.of("actor", Map.of("reference", "Organization/" + organizationId))));
         resource.put("authorizingPrescription", List.of(Map.of("reference", "MedicationRequest/" + requestId)));
-        resource.put("quantity", quantity(medication.dispensedQuantity(), medication.unit()));
+        resource.put("quantity", quantity(medication, medication.dispensedQuantity()));
         resource.put("whenHandedOver", FHIR_TIME.format(medication.dispensedAt()));
         dosage(resource, medication);
         resource.put("substitution", Map.of("wasSubstituted", false));
@@ -443,8 +490,13 @@ public class OutboxWorker {
         contained.put("id", medication.itemId().toString());
         contained.put("extension", List.of(Map.of(
                 "url", "https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType",
-                "valueCodeableConcept", coding("https://terminology.kemkes.go.id/CodeSystem/medication-type", "NC", "Non-compound"))));
-        contained.put("code", coding("http://sys-ids.kemkes.go.id/kfa", medication.kfaCode(), medication.name()));
+                "valueCodeableConcept", coding("https://terminology.kemkes.go.id/CodeSystem/medication-type",
+                        medication.compound() ? "EP" : "NC", medication.compound() ? "Divide into equal parts" : "Non-compound"))));
+        if (medication.compound()) {
+            contained.put("ingredient", medication.ingredients().stream().map(ingredient -> ingredient(ingredient, medication)).toList());
+        } else {
+            contained.put("code", coding(KFA_SYSTEM, medication.kfaCode(), medication.name()));
+        }
         Map<String, Object> resource = new LinkedHashMap<>();
         resource.put("resourceType", resourceType);
         resource.put("contained", List.of(contained));
@@ -463,8 +515,19 @@ public class OutboxWorker {
         }
     }
 
-    private static Map<String, Object> quantity(int value, String unit) {
-        return Map.of("value", value, "unit", unit);
+    private static Map<String, Object> ingredient(Ingredient ingredient, MedicationRow medication) {
+        return Map.of(
+                "itemCodeableConcept", coding(KFA_SYSTEM, ingredient.kfaCode(), ingredient.name()),
+                "isActive", true,
+                "strength", Map.of(
+                        "numerator", Map.of("value", ingredient.quantity(), "unit", ingredient.unit()),
+                        "denominator", Map.of("value", medication.prescribedQuantity(), "system", DRUG_FORM_SYSTEM, "code", medication.form())));
+    }
+
+    private static Map<String, Object> quantity(MedicationRow medication, int value) {
+        return medication.compound()
+                ? Map.of("value", value, "unit", medication.form(), "system", DRUG_FORM_SYSTEM, "code", medication.form())
+                : Map.of("value", value, "unit", medication.unit());
     }
 
     private static Map<String, Object> coding(String system, String code, String display) {
