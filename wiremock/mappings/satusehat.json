@@ -182,7 +182,8 @@
           { "matchesJsonPath": "$.code.coding[0].code" },
           { "matchesJsonPath": "$.subject.reference" },
           { "matchesJsonPath": "$.encounter.reference" },
-          { "matchesJsonPath": "$.valueQuantity.value" }
+          { "matchesJsonPath": "$.valueQuantity.value" },
+          { "matchesJsonPath": "$.issued" }
         ]
       },
       "response": {
@@ -234,6 +235,8 @@
         "method": "POST",
         "urlPath": "/fhir-r4/v1/MedicationRequest",
         "bodyPatterns": [
+          { "matchesJsonPath": "$.contained[0].identifier[0].value" },
+          { "matchesJsonPath": "$.dispenseRequest.quantity.system" },
           { "matchesJsonPath": "$.contained[0].extension[0].url" },
           { "matchesJsonPath": "$.medicationReference.reference" },
           { "matchesJsonPath": "$.subject.reference" }
@@ -252,6 +255,8 @@
         "method": "POST",
         "urlPath": "/fhir-r4/v1/MedicationDispense",
         "bodyPatterns": [
+          { "matchesJsonPath": "$.contained[0].identifier[0].value" },
+          { "matchesJsonPath": "$.quantity.system" },
           { "matchesJsonPath": "$.contained[0].extension[0].url" },
           { "matchesJsonPath": "$.medicationReference.reference" },
           { "matchesJsonPath": "$.subject.reference" }
