@@ -1,5 +1,6 @@
 package org.iqmalr.hms.client;
 
+import lombok.extern.slf4j.Slf4j;
 import org.iqmalr.hms.exception.SatusehatException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -8,6 +9,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.ResourceAccessException;
@@ -23,6 +25,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 
+@Slf4j
 @Component
 public class SatusehatClient {
     public record Credentials(UUID facilityId, String clientId, String clientSecret) {
@@ -31,6 +34,7 @@ public class SatusehatClient {
     public record ConsentLink(String verificationUrl, String status, OffsetDateTime expiredAt) {
     }
 
+    private static final String STAGING_URL = "https://api-satusehat-stg.dto.kemkes.go.id";
     private static final String TOKEN_KEY_PREFIX = "satusehat:token:";
     private static final String NIK_SYSTEM = "https://fhir.kemkes.go.id/id/nik";
     private static final String IHS_SYSTEM = "https://fhir.kemkes.go.id/id/ihs-number";
@@ -46,9 +50,12 @@ public class SatusehatClient {
     private final String rmeBaseUrl;
 
     public SatusehatClient(StringRedisTemplate redis, JsonMapper json,
-                           @Value("${iqmalrhms.satusehat.auth-url}") String authUrl,
-                           @Value("${iqmalrhms.satusehat.base-url}") String baseUrl,
-                           @Value("${iqmalrhms.satusehat.rme-base-url}") String rmeBaseUrl,
+                           @Value("${iqmalrhms.satusehat.auth-url:}") String authUrl,
+                           @Value("${iqmalrhms.satusehat.base-url:}") String baseUrl,
+                           @Value("${iqmalrhms.satusehat.rme-base-url:}") String rmeBaseUrl,
+                           @Value("${iqmalrhms.satusehat.mock-url:http://localhost:8089}") String mockUrl,
+                           @Value("${iqmalrhms.satusehat.client-id:}") String clientId,
+                           @Value("${iqmalrhms.satusehat.client-secret:}") String clientSecret,
                            @Value("${iqmalrhms.satusehat.timeout-ms:10000}") long timeoutMillis) {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofMillis(timeoutMillis)).build());
@@ -56,9 +63,19 @@ public class SatusehatClient {
         this.http = RestClient.builder().requestFactory(requestFactory).build();
         this.redis = redis;
         this.json = json;
-        this.authUrl = authUrl;
-        this.baseUrl = baseUrl;
-        this.rmeBaseUrl = rmeBaseUrl;
+        String host = defaultHost(mockUrl, clientId, clientSecret);
+        this.authUrl = orDefault(authUrl, host + "/oauth2/v1");
+        this.baseUrl = orDefault(baseUrl, host + "/fhir-r4/v1");
+        this.rmeBaseUrl = orDefault(rmeBaseUrl, host + "/ssrme/v2/ntl");
+        log.info("SATUSEHAT endpoint: {}", this.baseUrl);
+    }
+
+    static String defaultHost(String mockUrl, String clientId, String clientSecret) {
+        return StringUtils.hasText(clientId) && StringUtils.hasText(clientSecret) ? STAGING_URL : mockUrl;
+    }
+
+    private static String orDefault(String value, String fallback) {
+        return StringUtils.hasText(value) ? value : fallback;
     }
 
     public String findIhsNumberByNik(Credentials credentials, String nik) {

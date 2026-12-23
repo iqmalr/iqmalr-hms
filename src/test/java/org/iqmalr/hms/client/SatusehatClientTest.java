@@ -57,4 +57,11 @@ class SatusehatClientTest {
         assertThrows(SatusehatException.class,
                 () -> SatusehatClient.consentLinkFrom(JSON.readTree("{\"success\": false}")));
     }
+
+    @Test
+    void stagingIsUsedOnlyWhenBothCredentialsAreSet() {
+        assertEquals("http://mock", SatusehatClient.defaultHost("http://mock", "id", ""));
+        assertEquals("http://mock", SatusehatClient.defaultHost("http://mock", "", "secret"));
+        assertEquals("https://api-satusehat-stg.dto.kemkes.go.id", SatusehatClient.defaultHost("http://mock", "id", "secret"));
+    }
 }
