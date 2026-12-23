@@ -1,5 +1,6 @@
 package org.iqmalr.hms.service.impl;
 
+import java.util.Arrays;
 import org.iqmalr.hms.service.EncounterService;
 import org.iqmalr.hms.service.PrescriptionService;
 import org.iqmalr.hms.constant.StockMovementType;
@@ -76,6 +77,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
             created.setPrescriberId(Current.userId());
             return prescriptions.saveAndFlush(created);
         });
+        validateCompounds(request.items());
         items.deleteByPrescriptionId(prescription.getId());
         for (PrescriptionItemRequest requested : request.items()) {
             PrescriptionItem item = new PrescriptionItem();
@@ -84,10 +86,29 @@ public class PrescriptionServiceImpl implements PrescriptionService {
             item.setQuantity(requested.quantity());
             item.setInstructions(requested.instructions());
             item.setCompoundGroup(requested.compoundGroup());
+            item.setCompoundQuantity(requested.compoundQuantity());
+            item.setCompoundForm(requested.compoundForm());
             item.setAllergyOverrideReason(StringUtils.hasText(requested.allergyOverrideReason()) ? requested.allergyOverrideReason() : null);
             items.save(item);
         }
         return toResponse(prescription);
+    }
+
+    private static void validateCompounds(List<PrescriptionItemRequest> requested) {
+        Map<String, List<Object>> outputs = new HashMap<>();
+        for (PrescriptionItemRequest item : requested) {
+            List<Object> output = Arrays.asList(item.compoundQuantity(), item.compoundForm());
+            boolean hasOutput = item.compoundQuantity() != null || item.compoundForm() != null;
+            if (hasOutput && (!StringUtils.hasText(item.compoundGroup()) || item.compoundQuantity() == null || item.compoundForm() == null)) {
+                throw ApiException.badRequest("compoundQuantity and compoundForm go together and require compoundGroup");
+            }
+            if (StringUtils.hasText(item.compoundGroup())) {
+                List<Object> first = outputs.putIfAbsent(item.compoundGroup(), output);
+                if (first != null && !first.equals(output)) {
+                    throw ApiException.badRequest("Items of one compoundGroup must have the same compoundQuantity and compoundForm");
+                }
+            }
+        }
     }
 
     @Override

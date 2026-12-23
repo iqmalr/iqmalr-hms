@@ -234,7 +234,7 @@
         "method": "POST",
         "urlPath": "/fhir-r4/v1/MedicationRequest",
         "bodyPatterns": [
-          { "matchesJsonPath": "$.contained[0].code.coding[0].code" },
+          { "matchesJsonPath": "$.contained[0].extension[0].url" },
           { "matchesJsonPath": "$.medicationReference.reference" },
           { "matchesJsonPath": "$.subject.reference" }
         ]
@@ -252,7 +252,7 @@
         "method": "POST",
         "urlPath": "/fhir-r4/v1/MedicationDispense",
         "bodyPatterns": [
-          { "matchesJsonPath": "$.contained[0].code.coding[0].code" },
+          { "matchesJsonPath": "$.contained[0].extension[0].url" },
           { "matchesJsonPath": "$.medicationReference.reference" },
           { "matchesJsonPath": "$.subject.reference" }
         ]

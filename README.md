@@ -28,7 +28,8 @@ flowchart LR
 | `Encounter`, `Condition`, vital sign `Observation`, ICD-9-CM coded `Procedure`, SNOMED coded `AllergyIntolerance`, and non-compounded `MedicationRequest` and `MedicationDispense` submission | Built, tested against the WireMock mock |
 | National EMR consent link (`chl`) | Built, verified on the staging sandbox |
 | National EMR access (`shl`) | Not built: the sandbox rejects the test practitioner's license (SIP) |
-| Compounded medicines | Not built |
+| Compounded medicines divided into equal parts | Built, tested against the WireMock mock |
+| Compounded medicines with a dose per portion (d.t.d) | Not built |
 
 ## Run locally
 
