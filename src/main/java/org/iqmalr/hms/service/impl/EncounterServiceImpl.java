@@ -89,7 +89,7 @@ public class EncounterServiceImpl implements EncounterService {
     public Encounter transition(UUID encounterId, EncounterStatus target, String reason) {
         Encounter encounter = get(encounterId);
         EncounterStatus from = encounter.getStatus();
-        if (!from.canMoveTo(target)) {
+        if (!encounter.getType().allows(from, target)) {
             throw ApiException.conflict("An encounter cannot move from " + from + " to " + target);
         }
         if (target == EncounterStatus.CANCELLED && !StringUtils.hasText(reason)) {

@@ -1,6 +1,7 @@
 package org.iqmalr.hms.entity;
 
 import org.iqmalr.hms.constant.EncounterStatus;
+import org.iqmalr.hms.constant.EncounterType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -30,6 +31,9 @@ public class Encounter extends FacilityEntity {
     private LocalDate visitDate;
     @Column(nullable = false, updatable = false)
     private int queueNumber;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, updatable = false)
+    private EncounterType type = EncounterType.AMB;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private EncounterStatus status;
