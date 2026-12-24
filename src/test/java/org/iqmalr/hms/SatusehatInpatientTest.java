@@ -74,6 +74,9 @@ class SatusehatInpatientTest extends ConcurrencyTestSupport {
         for (String type : new String[]{"ServiceRequest", "Specimen", "DiagnosticReport", "MedicationRequest", "Encounter"}) {
             assertEquals(1, SATUSEHAT.count("POST", "/" + type), type);
         }
+        String report = SATUSEHAT.calls().stream().filter(call -> call.body().contains("\"DiagnosticReport\""))
+                .findFirst().orElseThrow().body();
+        assertTrue(report.matches(".*sys-ids\\.kemkes\\.go\\.id/diagnostic/[^/\"]+/lab\".*"), report);
     }
 
     private String statusOf(String encounterId) {
