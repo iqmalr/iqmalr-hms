@@ -1,5 +1,5 @@
 package org.iqmalr.hms.constant;
 
 public enum ServiceCategory {
-    REGISTRATION, PROCEDURE
+    REGISTRATION, PROCEDURE, LABORATORY, RADIOLOGY
 }
