@@ -9,13 +9,17 @@ import java.util.UUID;
 public interface ServiceOrderService {
     ServiceOrder order(UUID encounterId, UUID serviceId);
 
-    ServiceOrder perform(UUID orderId);
+    ServiceOrder perform(UUID orderId, String specimen);
 
     ServiceOrder recordResult(UUID orderId, String result);
+
+    ServiceOrder validate(UUID orderId);
 
     ServiceOrder cancel(UUID orderId, String reason);
 
     List<ServiceOrder> list(UUID encounterId);
+
+    List<ServiceOrder> laboratoryWorklist();
 
     void onEncounterStatusChanged(EncounterStatusChanged event);
 }

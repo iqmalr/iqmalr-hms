@@ -37,7 +37,16 @@ class ServiceOrderTest extends ConcurrencyTestSupport {
         put(200, note, clinic.doctor(), Map.of("diagnoses", List.of(Map.of("icd10Code", "J06.9", "primary", true))));
         post(409, note + "/sign", clinic.doctor(), null);
 
-        post(200, "/api/v1/orders/" + order + "/perform", clinic.nurse(), null);
+        createUser(clinic.admin(), "lab-" + clinic.facilityId().substring(0, 8), "LAB", clinic.facilityId());
+        String lab1 = login("lab-" + clinic.facilityId().substring(0, 8));
+        String xray = post(201, "/api/v1/services", clinic.admin(),
+                Map.of("name", "Chest x-ray", "category", "RADIOLOGY", "price", 90000)).path("id").asString();
+        String scan = post(201, orders, clinic.doctor(), Map.of("serviceId", xray)).path("id").asString();
+        post(403, "/api/v1/orders/" + scan + "/perform", lab1, null);
+        post(200, "/api/v1/orders/" + scan + "/cancel", clinic.doctor(), Map.of("reason", "Not needed"));
+        post(400, "/api/v1/orders/" + order + "/perform", lab1, null);
+        assertEquals(2, get(200, "/api/v1/lab-orders", lab1).size());
+        post(200, "/api/v1/orders/" + order + "/perform", lab1, Map.of("specimen", "Venous blood"));
         post(200, "/api/v1/orders/" + dropped + "/cancel", clinic.doctor(), Map.of("reason", "Duplicate"));
         post(200, note + "/sign", clinic.doctor(), null);
 
@@ -45,9 +54,14 @@ class ServiceOrderTest extends ConcurrencyTestSupport {
         assertEquals(60000, invoice.path("invoice").path("totalAmount").asInt());
 
         post(200, "/api/v1/orders/" + order + "/result", clinic.nurse(), Map.of("result", "Hb 14"));
+        post(200, "/api/v1/orders/" + order + "/result", lab1, Map.of("result", "Hb 13"));
+        post(403, "/api/v1/orders/" + order + "/validate", lab1, null);
+        post(200, "/api/v1/orders/" + order + "/validate", clinic.doctor(), null);
         post(409, "/api/v1/orders/" + order + "/result", clinic.nurse(), Map.of("result", "Hb 9"));
+        assertEquals(60000, get(200, "/api/v1/encounters/" + encounter + "/invoice", clinic.cashier())
+                .path("invoice").path("totalAmount").asInt());
         assertThrows(DataAccessException.class,
                 () -> jdbc.update("UPDATE t_service_order SET result = 'x' WHERE id = ?::uuid", order));
-        assertEquals(2, get(200, orders, clinic.doctor()).size());
+        assertEquals(3, get(200, orders, clinic.doctor()).size());
     }
 }

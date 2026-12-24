@@ -308,7 +308,7 @@ public class BillingServiceImpl implements BillingService {
         });
 
         for (ServiceOrder order : serviceOrders.findByEncounterIdAndStatusInOrderByCreatedAt(
-                encounter.getId(), List.of(OrderStatus.PERFORMED, OrderStatus.RESULTED))) {
+                encounter.getId(), List.of(OrderStatus.PERFORMED, OrderStatus.RESULTED, OrderStatus.VALIDATED))) {
             MedicalService service = services.findById(order.getServiceId())
                     .orElseThrow(() -> ApiException.conflict("An ordered service no longer exists"));
             lines.add(InvoiceItem.of(InvoiceItemType.SERVICE, order.getId(), service.getName(), 1, service.getPrice()));

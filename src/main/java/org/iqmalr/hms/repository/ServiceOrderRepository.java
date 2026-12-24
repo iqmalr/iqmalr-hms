@@ -1,6 +1,7 @@
 package org.iqmalr.hms.repository;
 
 import org.iqmalr.hms.constant.OrderStatus;
+import org.iqmalr.hms.constant.ServiceCategory;
 import org.iqmalr.hms.entity.ServiceOrder;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -14,6 +15,8 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
     List<ServiceOrder> findByEncounterIdOrderByCreatedAt(UUID encounterId);
 
     List<ServiceOrder> findByEncounterIdAndStatusInOrderByCreatedAt(UUID encounterId, Collection<OrderStatus> statuses);
+
+    List<ServiceOrder> findByCategoryAndStatusInOrderByCreatedAt(ServiceCategory category, Collection<OrderStatus> statuses);
 
     boolean existsByEncounterIdAndStatus(UUID encounterId, OrderStatus status);
 

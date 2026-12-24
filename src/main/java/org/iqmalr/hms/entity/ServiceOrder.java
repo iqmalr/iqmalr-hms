@@ -8,6 +8,7 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
 import org.iqmalr.hms.constant.OrderStatus;
+import org.iqmalr.hms.constant.ServiceCategory;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -22,6 +23,10 @@ public class ServiceOrder extends FacilityEntity {
     @Column(nullable = false, updatable = false)
     private UUID serviceId;
     @Enumerated(EnumType.STRING)
+    @Column(nullable = false, updatable = false)
+    private ServiceCategory category;
+    private String specimen;
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private OrderStatus status;
     @Column(nullable = false, updatable = false)
@@ -31,5 +36,7 @@ public class ServiceOrder extends FacilityEntity {
     private String result;
     private UUID resultedBy;
     private Instant resultedAt;
+    private UUID validatedBy;
+    private Instant validatedAt;
     private String cancelReason;
 }

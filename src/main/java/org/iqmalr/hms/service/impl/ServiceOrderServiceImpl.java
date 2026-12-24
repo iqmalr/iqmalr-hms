@@ -3,6 +3,7 @@ package org.iqmalr.hms.service.impl;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.constant.EncounterStatus;
 import org.iqmalr.hms.constant.OrderStatus;
+import org.iqmalr.hms.constant.Role;
 import org.iqmalr.hms.constant.ServiceCategory;
 import org.iqmalr.hms.entity.Encounter;
 import org.iqmalr.hms.entity.MedicalService;
@@ -46,6 +47,7 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         ServiceOrder order = new ServiceOrder();
         order.setEncounterId(encounterId);
         order.setServiceId(serviceId);
+        order.setCategory(service.getCategory());
         order.setStatus(OrderStatus.ORDERED);
         order.setOrderedBy(Current.userId());
         return orders.save(order);
@@ -53,10 +55,17 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
 
     @Override
     @Transactional
-    public ServiceOrder perform(UUID orderId) {
+    public ServiceOrder perform(UUID orderId, String specimen) {
         Encounter encounter = lockEncounterOfOrder(orderId);
         requireInConsultation(encounter);
         ServiceOrder order = find(orderId, OrderStatus.ORDERED);
+        requireAllowedCategory(order);
+        if (order.getCategory() == ServiceCategory.LABORATORY) {
+            if (specimen == null || specimen.isBlank()) {
+                throw ApiException.badRequest("A laboratory order needs the specimen type");
+            }
+            order.setSpecimen(specimen);
+        }
         order.setStatus(OrderStatus.PERFORMED);
         order.setPerformedBy(Current.userId());
         order.setPerformedAt(Instant.now());
@@ -67,14 +76,31 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
     @Transactional
     public ServiceOrder recordResult(UUID orderId, String result) {
         Encounter encounter = lockEncounterOfOrder(orderId);
-        if (encounter.getStatus() == EncounterStatus.CANCELLED) {
-            throw ApiException.conflict("The encounter is cancelled");
+        requireNotCancelled(encounter);
+        ServiceOrder order = find(orderId);
+        requireAllowedCategory(order);
+        boolean correction = order.getCategory() == ServiceCategory.LABORATORY && order.getStatus() == OrderStatus.RESULTED;
+        if (!correction) {
+            requireStatus(order, OrderStatus.PERFORMED);
         }
-        ServiceOrder order = find(orderId, OrderStatus.PERFORMED);
         order.setStatus(OrderStatus.RESULTED);
         order.setResult(result);
         order.setResultedBy(Current.userId());
         order.setResultedAt(Instant.now());
+        return orders.saveAndFlush(order);
+    }
+
+    @Override
+    @Transactional
+    public ServiceOrder validate(UUID orderId) {
+        requireNotCancelled(lockEncounterOfOrder(orderId));
+        ServiceOrder order = find(orderId, OrderStatus.RESULTED);
+        if (order.getCategory() != ServiceCategory.LABORATORY) {
+            throw ApiException.badRequest("Only laboratory results are validated");
+        }
+        order.setStatus(OrderStatus.VALIDATED);
+        order.setValidatedBy(Current.userId());
+        order.setValidatedAt(Instant.now());
         return orders.saveAndFlush(order);
     }
 
@@ -99,6 +125,13 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<ServiceOrder> laboratoryWorklist() {
+        return orders.findByCategoryAndStatusInOrderByCreatedAt(
+                ServiceCategory.LABORATORY, List.of(OrderStatus.ORDERED, OrderStatus.PERFORMED));
+    }
+
+    @Override
     @EventListener
     @Transactional
     public void onEncounterStatusChanged(EncounterStatusChanged event) {
@@ -116,12 +149,33 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         return lockEncounter(orders.findEncounterIdById(orderId).orElseThrow(() -> ApiException.notFound("Service order")));
     }
 
+    private ServiceOrder find(UUID orderId) {
+        return orders.findById(orderId).orElseThrow(() -> ApiException.notFound("Service order"));
+    }
+
     private ServiceOrder find(UUID orderId, OrderStatus required) {
-        ServiceOrder order = orders.findById(orderId).orElseThrow(() -> ApiException.notFound("Service order"));
+        ServiceOrder order = find(orderId);
+        requireStatus(order, required);
+        return order;
+    }
+
+    private static void requireStatus(ServiceOrder order, OrderStatus required) {
         if (order.getStatus() != required) {
             throw ApiException.conflict("The service order is " + order.getStatus() + ", not " + required);
         }
-        return order;
+    }
+
+    private static void requireAllowedCategory(ServiceOrder order) {
+        if (order.getCategory() != ServiceCategory.LABORATORY
+                && !Current.hasRole(Role.NURSE) && !Current.hasRole(Role.DOCTOR)) {
+            throw ApiException.forbidden("Laboratory staff only handle laboratory orders");
+        }
+    }
+
+    private static void requireNotCancelled(Encounter encounter) {
+        if (encounter.getStatus() == EncounterStatus.CANCELLED) {
+            throw ApiException.conflict("The encounter is cancelled");
+        }
     }
 
     private static void requireInConsultation(Encounter encounter) {
