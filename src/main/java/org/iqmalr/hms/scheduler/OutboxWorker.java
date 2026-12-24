@@ -470,7 +470,9 @@ public class OutboxWorker {
                                                                 String observationId) {
         Map<String, Object> resource = new LinkedHashMap<>();
         resource.put("resourceType", "DiagnosticReport");
-        resource.put("identifier", List.of(labIdentifier("diagnostic", lab, subject)));
+        resource.put("identifier", List.of(Map.of(
+                "system", "http://sys-ids.kemkes.go.id/diagnostic/" + subject.organizationId() + "/lab",
+                "value", lab.id().toString())));
         resource.put("basedOn", List.of(Map.of("reference", "ServiceRequest/" + requestId)));
         resource.put("status", "final");
         resource.put("category", List.of(coding("http://terminology.hl7.org/CodeSystem/v2-0074", "LAB", "Laboratory")));
