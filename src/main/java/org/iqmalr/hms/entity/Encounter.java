@@ -21,7 +21,7 @@ import java.util.UUID;
 public class Encounter extends FacilityEntity {
     @Column(nullable = false, updatable = false)
     private UUID patientId;
-    @Column(nullable = false, updatable = false)
+    @Column(updatable = false)
     private UUID scheduleId;
     @Column(nullable = false, updatable = false)
     private UUID departmentId;
@@ -29,8 +29,10 @@ public class Encounter extends FacilityEntity {
     private UUID practitionerId;
     @Column(nullable = false, updatable = false)
     private LocalDate visitDate;
-    @Column(nullable = false, updatable = false)
-    private int queueNumber;
+    @Column(updatable = false)
+    private Integer queueNumber;
+    @Column(updatable = false)
+    private UUID sourceEncounterId;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false)
     private EncounterType type = EncounterType.AMB;

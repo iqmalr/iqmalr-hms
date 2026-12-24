@@ -29,6 +29,7 @@ import org.iqmalr.hms.model.request.ProcedureRequest;
 import org.iqmalr.hms.model.request.VitalSignRequest;
 import org.iqmalr.hms.entity.Encounter;
 import org.iqmalr.hms.constant.EncounterStatus;
+import org.iqmalr.hms.constant.EncounterType;
 import org.iqmalr.hms.repository.Icd10Repository;
 import org.iqmalr.hms.entity.MedicalService;
 import org.iqmalr.hms.repository.MedicalServiceRepository;
@@ -150,8 +151,10 @@ public class NoteServiceImpl implements NoteService {
         note.setSignedAt(Instant.now());
         note.setSignedBy(Current.userId());
         notes.saveAndFlush(note);
-        encounterService.transition(encounterId,
-                prescriptionService.hasItems(encounterId) ? EncounterStatus.PHARMACY : EncounterStatus.BILLING, null);
+        if (encounter.getType() != EncounterType.IMP) {
+            encounterService.transition(encounterId,
+                    prescriptionService.hasItems(encounterId) ? EncounterStatus.PHARMACY : EncounterStatus.BILLING, null);
+        }
         return toResponse(note);
     }
 

@@ -8,12 +8,14 @@ import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.model.request.BedRequest;
 import org.iqmalr.hms.model.request.RoomRequest;
 import org.iqmalr.hms.model.request.WardRequest;
+import org.iqmalr.hms.repository.BedAssignmentRepository;
 import org.iqmalr.hms.repository.BedRepository;
 import org.iqmalr.hms.repository.RoomRepository;
 import org.iqmalr.hms.repository.WardRepository;
 import org.iqmalr.hms.service.InpatientMasterService;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
@@ -24,6 +26,7 @@ public class InpatientMasterServiceImpl implements InpatientMasterService {
     private final WardRepository wards;
     private final RoomRepository rooms;
     private final BedRepository beds;
+    private final BedAssignmentRepository assignments;
 
     @Override
     public List<Ward> listWards() {
@@ -89,8 +92,13 @@ public class InpatientMasterServiceImpl implements InpatientMasterService {
     }
 
     @Override
+    @Transactional
     public void deleteBed(UUID id) {
-        beds.delete(find(beds, id, "Bed"));
+        Bed bed = beds.lockById(id).orElseThrow(() -> ApiException.notFound("Bed"));
+        if (assignments.existsByBedIdAndReleasedAtIsNull(id)) {
+            throw ApiException.conflict("The bed is occupied");
+        }
+        beds.delete(bed);
     }
 
     private static <T> T find(JpaRepository<T, UUID> repository, UUID id, String what) {
