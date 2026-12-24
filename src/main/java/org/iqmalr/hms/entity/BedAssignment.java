@@ -21,6 +21,8 @@ public class BedAssignment extends FacilityEntity {
     @Column(nullable = false, updatable = false)
     private UUID bedId;
     @Column(nullable = false, updatable = false)
+    private long dailyRate;
+    @Column(nullable = false, updatable = false)
     private Instant assignedAt;
     private Instant releasedAt;
 }

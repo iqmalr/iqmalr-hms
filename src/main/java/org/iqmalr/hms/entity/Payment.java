@@ -18,8 +18,9 @@ import java.util.UUID;
 @Table(name = "t_payment")
 public class Payment extends FacilityEntity {
 
-    @Column(nullable = false, updatable = false)
     private UUID invoiceId;
+    @Column(updatable = false)
+    private UUID encounterId;
     @Column(nullable = false, updatable = false)
     private long amount;
     @Enumerated(EnumType.STRING)

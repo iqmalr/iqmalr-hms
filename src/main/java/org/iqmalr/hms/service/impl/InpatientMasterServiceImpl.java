@@ -114,6 +114,9 @@ public class InpatientMasterServiceImpl implements InpatientMasterService {
         room.setWardId(find(wards, request.wardId(), "Ward").getId());
         room.setName(request.name().trim());
         room.setCareClass(request.careClass());
+        if (request.dailyRate() != null) {
+            room.setDailyRate(request.dailyRate());
+        }
         return room;
     }
 

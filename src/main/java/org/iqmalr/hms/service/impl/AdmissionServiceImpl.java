@@ -13,6 +13,7 @@ import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.model.request.AdmissionRequest;
 import org.iqmalr.hms.repository.BedAssignmentRepository;
 import org.iqmalr.hms.repository.BedRepository;
+import org.iqmalr.hms.repository.RoomRepository;
 import org.iqmalr.hms.service.AdmissionService;
 import org.iqmalr.hms.service.EncounterService;
 import org.springframework.context.event.EventListener;
@@ -28,6 +29,7 @@ import java.util.UUID;
 public class AdmissionServiceImpl implements AdmissionService {
     private final BedAssignmentRepository assignments;
     private final BedRepository beds;
+    private final RoomRepository rooms;
     private final EncounterRepository encounters;
     private final ClinicalNoteRepository notes;
     private final EncounterService encounterService;
@@ -110,6 +112,8 @@ public class AdmissionServiceImpl implements AdmissionService {
         assignment.setEncounterId(encounterId);
         assignment.setPatientId(patientId);
         assignment.setBedId(bedId);
+        assignment.setDailyRate(beds.findById(bedId).flatMap(bed -> rooms.findById(bed.getRoomId()))
+                .orElseThrow(() -> ApiException.notFound("Room")).getDailyRate());
         assignment.setAssignedAt(Instant.now());
         return assignments.saveAndFlush(assignment);
     }
