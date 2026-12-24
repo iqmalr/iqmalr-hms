@@ -3,6 +3,9 @@ package org.iqmalr.hms.service.impl;
 import org.iqmalr.hms.service.EncounterService;
 import org.iqmalr.hms.constant.ServiceCategory;
 import org.iqmalr.hms.constant.EncounterStatus;
+import org.iqmalr.hms.constant.EncounterType;
+import org.iqmalr.hms.constant.PractitionerType;
+import org.iqmalr.hms.repository.DepartmentRepository;
 import org.iqmalr.hms.entity.Encounter;
 import org.iqmalr.hms.entity.EncounterStatusHistory;
 import org.iqmalr.hms.event.EncounterStatusChanged;
@@ -24,6 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
+import java.util.EnumSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -31,7 +36,11 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class EncounterServiceImpl implements EncounterService {
+    private static final Set<EncounterStatus> ADMITTABLE = EnumSet.of(
+            EncounterStatus.IN_CONSULTATION, EncounterStatus.PHARMACY, EncounterStatus.BILLING, EncounterStatus.COMPLETED);
+
     private final EncounterRepository encounters;
+    private final DepartmentRepository departments;
     private final EncounterStatusHistoryRepository histories;
     private final PracticeScheduleRepository schedules;
     private final PractitionerRepository practitioners;
@@ -67,8 +76,8 @@ public class EncounterServiceImpl implements EncounterService {
         if (encounters.countByScheduleIdAndVisitDateAndStatusNot(scheduleId, visitDate, EncounterStatus.CANCELLED) >= schedule.getQuota()) {
             throw ApiException.conflict("The schedule quota for this date is full");
         }
-        if (encounters.existsByPatientIdAndDepartmentIdAndVisitDateAndStatusNot(
-                patientId, schedule.getDepartmentId(), visitDate, EncounterStatus.CANCELLED)) {
+        if (encounters.existsByPatientIdAndDepartmentIdAndVisitDateAndTypeAndStatusNot(
+                patientId, schedule.getDepartmentId(), visitDate, EncounterType.AMB, EncounterStatus.CANCELLED)) {
             throw ApiException.conflict("The patient already has an encounter in this department on this date");
         }
         Encounter encounter = new Encounter();
@@ -82,6 +91,35 @@ public class EncounterServiceImpl implements EncounterService {
         encounters.save(encounter);
         recordHistory(encounter, null, null);
         return encounter;
+    }
+
+    @Override
+    @Transactional
+    public Encounter admit(UUID patientId, UUID departmentId, UUID practitionerId, UUID sourceEncounterId) {
+        if (!patients.existsById(patientId)) {
+            throw ApiException.notFound("Patient");
+        }
+        if (!departments.existsById(departmentId)) {
+            throw ApiException.notFound("Department");
+        }
+        Practitioner practitioner = practitioners.findById(practitionerId).orElseThrow(() -> ApiException.notFound("Practitioner"));
+        if (practitioner.getType() != PractitionerType.DOCTOR) {
+            throw ApiException.badRequest("The attending practitioner must be a doctor");
+        }
+        if (sourceEncounterId != null) {
+            requireAdmittable(get(sourceEncounterId), patientId);
+        }
+        Encounter encounter = new Encounter();
+        encounter.setType(EncounterType.IMP);
+        encounter.setPatientId(patientId);
+        encounter.setDepartmentId(departmentId);
+        encounter.setPractitionerId(practitionerId);
+        encounter.setSourceEncounterId(sourceEncounterId);
+        encounter.setVisitDate(Current.today());
+        encounter.setStatus(EncounterStatus.REGISTERED);
+        encounters.save(encounter);
+        recordHistory(encounter, null, null);
+        return transition(encounter.getId(), EncounterStatus.IN_CONSULTATION, null);
     }
 
     @Override
@@ -111,7 +149,8 @@ public class EncounterServiceImpl implements EncounterService {
     @Override
     @Transactional(readOnly = true)
     public List<Encounter> queue(UUID departmentId, LocalDate date) {
-        return encounters.findByDepartmentIdAndVisitDateOrderByQueueNumber(departmentId, date == null ? Current.today() : date);
+        return encounters.findByDepartmentIdAndVisitDateAndTypeOrderByQueueNumber(
+                departmentId, date == null ? Current.today() : date, EncounterType.AMB);
     }
 
     @Override
@@ -126,6 +165,15 @@ public class EncounterServiceImpl implements EncounterService {
         UUID assignedUserId = practitioners.findById(encounter.getPractitionerId()).map(Practitioner::getUserId).orElse(null);
         if (assignedUserId == null || !assignedUserId.equals(Current.userId())) {
             throw ApiException.forbidden("Only the encounter's doctor can do this");
+        }
+    }
+
+    private static void requireAdmittable(Encounter source, UUID patientId) {
+        if (source.getType() != EncounterType.AMB || !source.getPatientId().equals(patientId)) {
+            throw ApiException.badRequest("The source encounter must be an outpatient encounter of this patient");
+        }
+        if (!ADMITTABLE.contains(source.getStatus())) {
+            throw ApiException.conflict("A patient cannot be admitted from a " + source.getStatus() + " encounter");
         }
     }
 

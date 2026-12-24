@@ -13,7 +13,7 @@ class EncounterTypeTest {
         assertFalse(EncounterType.AMB.allows(REGISTERED, IN_CONSULTATION));
         assertTrue(EncounterType.IMP.allows(REGISTERED, IN_CONSULTATION));
         assertFalse(EncounterType.IMP.allows(REGISTERED, WAITING));
-        assertFalse(EncounterType.IMP.allows(IN_CONSULTATION, CANCELLED));
+        assertTrue(EncounterType.IMP.allows(IN_CONSULTATION, CANCELLED));
         assertTrue(EncounterType.EMER.allows(IN_CONSULTATION, PHARMACY));
     }
 }

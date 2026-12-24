@@ -10,6 +10,8 @@ import java.util.UUID;
 public interface EncounterService {
     Encounter register(UUID patientId, UUID scheduleId, LocalDate visitDate);
 
+    Encounter admit(UUID patientId, UUID departmentId, UUID practitionerId, UUID sourceEncounterId);
+
     Encounter transition(UUID encounterId, EncounterStatus target, String reason);
 
     Encounter get(UUID encounterId);

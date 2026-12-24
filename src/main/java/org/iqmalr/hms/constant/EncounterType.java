@@ -14,7 +14,7 @@ public enum EncounterType {
             BILLING, Set.of(COMPLETED))),
     IMP(Map.of(
             REGISTERED, Set.of(IN_CONSULTATION, CANCELLED),
-            IN_CONSULTATION, Set.of(BILLING),
+            IN_CONSULTATION, Set.of(BILLING, CANCELLED),
             BILLING, Set.of(COMPLETED))),
     EMER(Map.of(
             REGISTERED, Set.of(IN_CONSULTATION, CANCELLED),
