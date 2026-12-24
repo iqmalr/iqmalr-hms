@@ -49,6 +49,43 @@ The API listens on port 8081 and talks to the SATUSEHAT mock, with sample data w
 
 Mock fault scenarios are described in [wiremock/README.md](wiremock/README.md).
 
+### Without Docker
+
+Requires JDK 27, PostgreSQL 17, Redis 7 with a password (`requirepass`), and `curl`. The commands are for bash or zsh.
+
+1. Create the database: `psql -U postgres -c "CREATE DATABASE iqmalr_hms_db"`.
+2. Run `cp .env.example .env`. Set `DATABASE_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`, and `DATA_ENCRYPTION_KEY` (none may stay empty), set `SWAGGER_ENABLED=true`, and add your local ports:
+
+   ```
+   DB_PORT=5432
+   REDIS_PORT=6379
+   ```
+
+3. Start the SATUSEHAT mock in its own terminal, from the repository root:
+
+   ```bash
+   curl -L -o /tmp/wiremock.jar https://repo1.maven.org/maven2/org/wiremock/wiremock-standalone/3.9.1/wiremock-standalone-3.9.1.jar
+   java -jar /tmp/wiremock.jar --port 8089 --root-dir wiremock --global-response-templating
+   ```
+
+4. Load `.env` and start the application, which does not read the file by itself:
+
+   ```bash
+   set -a; . ./.env; set +a
+   ./mvnw spring-boot:run
+   ```
+
+The API listens on port 8080, so Swagger UI is at `http://localhost:8080/swagger-ui.html`.
+
+## Postman
+
+1. Import [satusehat-integration/openapi.json](satusehat-integration/openapi.json).
+2. Set the base URL to `http://localhost:8081` (Docker) or `http://localhost:8080` (without Docker).
+3. Send `POST /api/v1/auth/login` with your username and password, for example `{"username": "demo", "password": "<ADMIN_PASSWORD>"}`.
+4. Copy `data.accessToken` from the response into the collection's Authorization tab as a Bearer Token.
+
+The file describes release `v1.0.0-clinic`; newer endpoints are only listed in Swagger UI.
+
 ## Tests
 
 ```bash
