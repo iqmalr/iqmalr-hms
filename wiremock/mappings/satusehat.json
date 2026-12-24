@@ -193,6 +193,26 @@
       }
     },
     {
+      "name": "create laboratory Observation",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/Observation",
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.code.coding[0].code" },
+          { "matchesJsonPath": "$.subject.reference" },
+          { "matchesJsonPath": "$.encounter.reference" },
+          { "matchesJsonPath": "$.valueString" },
+          { "matchesJsonPath": "$.issued" }
+        ]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "Observation", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
       "name": "create Procedure",
       "priority": 5,
       "request": {
