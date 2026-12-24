@@ -15,4 +15,6 @@ public interface BedAssignmentRepository extends JpaRepository<BedAssignment, UU
     Optional<BedAssignment> findByEncounterIdAndReleasedAtIsNull(UUID encounterId);
 
     List<BedAssignment> findByReleasedAtIsNullOrderByAssignedAt();
+
+    List<BedAssignment> findByEncounterIdOrderByAssignedAt(UUID encounterId);
 }

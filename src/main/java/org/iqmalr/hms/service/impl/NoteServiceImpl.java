@@ -30,6 +30,10 @@ import org.iqmalr.hms.model.request.VitalSignRequest;
 import org.iqmalr.hms.entity.Encounter;
 import org.iqmalr.hms.constant.EncounterStatus;
 import org.iqmalr.hms.constant.EncounterType;
+import org.iqmalr.hms.constant.Role;
+import org.iqmalr.hms.entity.ProgressNote;
+import org.iqmalr.hms.model.request.ProgressNoteRequest;
+import org.iqmalr.hms.repository.ProgressNoteRepository;
 import org.iqmalr.hms.repository.Icd10Repository;
 import org.iqmalr.hms.entity.MedicalService;
 import org.iqmalr.hms.repository.MedicalServiceRepository;
@@ -51,6 +55,7 @@ public class NoteServiceImpl implements NoteService {
     private final DiagnosisRepository diagnoses;
     private final ProcedureRepository procedures;
     private final AddendumRepository addenda;
+    private final ProgressNoteRepository progressNotes;
     private final VitalSignRepository vitalSigns;
     private final Icd10Repository icd10;
     private final MedicalServiceRepository services;
@@ -85,6 +90,32 @@ public class NoteServiceImpl implements NoteService {
         Encounter encounter = encounterService.get(encounterId);
         audit.record(AuditService.READ, "VitalSign", encounterId, encounter.getPatientId());
         return vitalSigns.findByEncounterIdOrderByCreatedAt(encounterId);
+    }
+
+    @Override
+    @Transactional
+    public ProgressNote addProgressNote(UUID encounterId, ProgressNoteRequest request) {
+        Encounter encounter = encounterService.get(encounterId);
+        if (encounter.getType() != EncounterType.IMP || encounter.getStatus() != EncounterStatus.IN_CONSULTATION) {
+            throw ApiException.conflict("Progress notes can be added only during an inpatient stay");
+        }
+        ProgressNote note = new ProgressNote();
+        note.setEncounterId(encounterId);
+        note.setAuthorId(Current.userId());
+        note.setAuthorRole(Current.hasRole(Role.DOCTOR) ? Role.DOCTOR : Role.NURSE);
+        note.setSubjective(request.subjective());
+        note.setObjective(request.objective());
+        note.setAssessment(request.assessment());
+        note.setPlan(request.plan());
+        return progressNotes.save(note);
+    }
+
+    @Override
+    @Transactional
+    public List<ProgressNote> progressNotes(UUID encounterId) {
+        Encounter encounter = encounterService.get(encounterId);
+        audit.record(AuditService.READ, "ProgressNote", encounterId, encounter.getPatientId());
+        return progressNotes.findByEncounterIdOrderByCreatedAt(encounterId);
     }
 
     @Override
