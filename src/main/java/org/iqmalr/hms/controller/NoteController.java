@@ -1,6 +1,8 @@
 package org.iqmalr.hms.controller;
 
 import org.iqmalr.hms.entity.Addendum;
+import org.iqmalr.hms.entity.ProgressNote;
+import org.iqmalr.hms.model.request.ProgressNoteRequest;
 import org.iqmalr.hms.entity.VitalSign;
 import org.iqmalr.hms.service.NoteService;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -39,6 +41,18 @@ public class NoteController {
     @PreAuthorize(CLINICAL)
     public ResponseEntity<CommonResponse<List<VitalSign>>> vitalSigns(@PathVariable UUID encounterId) {
         return CommonResponse.of(HttpStatus.OK, "OK", noteService.vitalSigns(encounterId));
+    }
+
+    @PostMapping("/encounters/{encounterId}/progress-notes")
+    @PreAuthorize(CLINICAL)
+    public ResponseEntity<CommonResponse<ProgressNote>> addProgressNote(@PathVariable UUID encounterId, @Valid @RequestBody ProgressNoteRequest request) {
+        return CommonResponse.of(HttpStatus.CREATED, "Progress note added", noteService.addProgressNote(encounterId, request));
+    }
+
+    @GetMapping("/encounters/{encounterId}/progress-notes")
+    @PreAuthorize(CLINICAL)
+    public ResponseEntity<CommonResponse<List<ProgressNote>>> progressNotes(@PathVariable UUID encounterId) {
+        return CommonResponse.of(HttpStatus.OK, "OK", noteService.progressNotes(encounterId));
     }
 
     @PutMapping("/encounters/{encounterId}/note")

@@ -7,6 +7,7 @@ import org.iqmalr.hms.repository.OutboxEventRepository;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.constant.EncounterStatus;
+import org.iqmalr.hms.constant.EncounterType;
 import org.iqmalr.hms.event.EncounterStatusChanged;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Page;
@@ -26,7 +27,7 @@ public class OutboxServiceImpl implements OutboxService {
     @EventListener
     @Transactional
     public void onEncounterStatusChanged(EncounterStatusChanged change) {
-        if (change.to() != EncounterStatus.COMPLETED) {
+        if (change.to() != EncounterStatus.COMPLETED || change.encounter().getType() == EncounterType.IMP) {
             return;
         }
         OutboxEvent event = new OutboxEvent();
