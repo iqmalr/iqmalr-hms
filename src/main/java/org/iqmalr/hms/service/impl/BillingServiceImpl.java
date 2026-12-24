@@ -6,6 +6,9 @@ import org.iqmalr.hms.constant.InvoiceItemType;
 import org.iqmalr.hms.constant.InvoiceStatus;
 import org.iqmalr.hms.constant.PaymentMethod;
 import org.iqmalr.hms.constant.ServiceCategory;
+import org.iqmalr.hms.constant.OrderStatus;
+import org.iqmalr.hms.entity.ServiceOrder;
+import org.iqmalr.hms.repository.ServiceOrderRepository;
 import org.iqmalr.hms.entity.Invoice;
 import org.iqmalr.hms.entity.InvoiceItem;
 import org.iqmalr.hms.entity.Payment;
@@ -62,6 +65,7 @@ public class BillingServiceImpl implements BillingService {
     private final MedicineRepository medicines;
     private final MedicinePriceRepository medicinePrices;
     private final EncounterService encounterService;
+    private final ServiceOrderRepository serviceOrders;
     private final JdbcTemplate jdbc;
 
     @Override
@@ -159,6 +163,13 @@ public class BillingServiceImpl implements BillingService {
                 lines.add(InvoiceItem.of(InvoiceItemType.SERVICE, procedure.getId(), service.getName(), procedure.getQuantity(), service.getPrice()));
             }
         });
+
+        for (ServiceOrder order : serviceOrders.findByEncounterIdAndStatusInOrderByCreatedAt(
+                encounter.getId(), List.of(OrderStatus.PERFORMED, OrderStatus.RESULTED))) {
+            MedicalService service = services.findById(order.getServiceId())
+                    .orElseThrow(() -> ApiException.conflict("An ordered service no longer exists"));
+            lines.add(InvoiceItem.of(InvoiceItemType.SERVICE, order.getId(), service.getName(), 1, service.getPrice()));
+        }
 
         prescriptions.findByEncounterId(encounter.getId())
                 .filter(prescription -> prescription.getDispensedAt() != null)
