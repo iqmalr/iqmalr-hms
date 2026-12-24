@@ -1,7 +1,9 @@
 package org.iqmalr.hms.service.impl;
 
 import java.util.Arrays;
+import org.iqmalr.hms.service.AllergyCheck;
 import org.iqmalr.hms.service.EncounterService;
+import org.iqmalr.hms.constant.EncounterType;
 import org.iqmalr.hms.service.PrescriptionService;
 import org.iqmalr.hms.constant.StockMovementType;
 import org.iqmalr.hms.entity.DispenseItem;
@@ -60,6 +62,9 @@ public class PrescriptionServiceImpl implements PrescriptionService {
             throw ApiException.conflict("The prescription can be changed only while the encounter is IN_CONSULTATION");
         }
         encounterService.requireAssignedDoctor(encounter);
+        if (encounter.getType() == EncounterType.IMP) {
+            throw ApiException.conflict("Use medication orders for an inpatient");
+        }
 
         Map<UUID, Medicine> medicineById = new HashMap<>();
         for (PrescriptionItemRequest item : request.items()) {
@@ -184,7 +189,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
             }
             Medicine medicine = medicineById.get(item.medicineId());
             patientAllergies.stream()
-                    .filter(allergy -> matches(allergy, medicine))
+                    .filter(allergy -> AllergyCheck.matches(allergy, medicine))
                     .findFirst()
                     .ifPresent(allergy -> conflicts.add(new AllergyConflict(medicine.getId(), medicine.getName(),
                             allergy.getSubstanceText() == null ? medicine.getName() : allergy.getSubstanceText())));
@@ -192,18 +197,6 @@ public class PrescriptionServiceImpl implements PrescriptionService {
         if (!conflicts.isEmpty()) {
             throw ApiException.conflict("The patient is allergic to a prescribed medicine; set allergyOverrideReason on the item to override", conflicts);
         }
-    }
-
-    private static boolean matches(PatientAllergy allergy, Medicine medicine) {
-        if (medicine.getId().equals(allergy.getMedicineId())) {
-            return true;
-        }
-        if (allergy.getSubstanceText() == null) {
-            return false;
-        }
-        String substance = allergy.getSubstanceText().toLowerCase();
-        String name = medicine.getName().toLowerCase();
-        return name.contains(substance) || substance.contains(name);
     }
 
     private PrescriptionResponse toResponse(Prescription prescription) {

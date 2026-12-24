@@ -28,4 +28,6 @@ public class Room extends FacilityEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private CareClass careClass;
+    @Column(nullable = false)
+    private long dailyRate;
 }

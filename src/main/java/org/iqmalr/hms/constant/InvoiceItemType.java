@@ -1,5 +1,5 @@
 package org.iqmalr.hms.constant;
 
 public enum InvoiceItemType {
-    REGISTRATION, SERVICE, MEDICINE
+    REGISTRATION, SERVICE, MEDICINE, ROOM
 }

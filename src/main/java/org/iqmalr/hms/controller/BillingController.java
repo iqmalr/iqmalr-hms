@@ -1,6 +1,9 @@
 package org.iqmalr.hms.controller;
 
 import org.iqmalr.hms.service.BillingService;
+import org.iqmalr.hms.entity.Payment;
+import org.iqmalr.hms.model.request.SettleRequest;
+import org.iqmalr.hms.model.response.ChargesResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -50,6 +53,24 @@ public class BillingController {
     @PreAuthorize(CASHIER_OR_ADMIN)
     public ResponseEntity<CommonResponse<InvoiceResponse>> voidPayment(@PathVariable UUID paymentId, @Valid @RequestBody VoidRequest request) {
         return CommonResponse.of(HttpStatus.OK, "Payment voided", billingService.voidPayment(paymentId, request.reason()));
+    }
+
+    @PostMapping("/encounters/{encounterId}/deposits")
+    @PreAuthorize(CASHIER)
+    public ResponseEntity<CommonResponse<Payment>> deposit(@PathVariable UUID encounterId, @Valid @RequestBody PaymentRequest request) {
+        return CommonResponse.of(HttpStatus.CREATED, "Deposit recorded", billingService.deposit(encounterId, request));
+    }
+
+    @GetMapping("/encounters/{encounterId}/charges")
+    @PreAuthorize(CASHIER_OR_ADMIN)
+    public ResponseEntity<CommonResponse<ChargesResponse>> charges(@PathVariable UUID encounterId) {
+        return CommonResponse.of(HttpStatus.OK, "OK", billingService.charges(encounterId));
+    }
+
+    @PostMapping("/invoices/{invoiceId}/settle")
+    @PreAuthorize(CASHIER)
+    public ResponseEntity<CommonResponse<InvoiceResponse>> settle(@PathVariable UUID invoiceId, @Valid @RequestBody SettleRequest request) {
+        return CommonResponse.of(HttpStatus.OK, "Invoice settled", billingService.settle(invoiceId, request.refundMethod()));
     }
 
     @GetMapping("/reports/cashier-daily")

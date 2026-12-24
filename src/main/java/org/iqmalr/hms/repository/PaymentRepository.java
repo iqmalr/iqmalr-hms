@@ -12,6 +12,8 @@ import java.util.UUID;
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     List<Payment> findByInvoiceIdOrderByCreatedAt(UUID invoiceId);
 
+    List<Payment> findByEncounterIdAndInvoiceIdIsNullAndVoidedAtIsNull(UUID encounterId);
+
     @Query("select p.invoiceId from Payment p where p.id = :id")
     Optional<UUID> findInvoiceIdById(UUID id);
 
