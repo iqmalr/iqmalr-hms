@@ -109,7 +109,7 @@ class AdmissionTest extends ConcurrencyTestSupport {
         post(201, "/api/v1/invoices/" + invoice.path("id").asString() + "/payments", clinic.cashier(),
                 Map.of("amount", invoice.path("totalAmount").asLong(), "method", "CASH"));
         assertEquals("COMPLETED", stateOf(clinic, inpatient));
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM t_outbox_event WHERE aggregate_id = ?::uuid",
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM t_outbox_event WHERE aggregate_id = ?::uuid",
                 Integer.class, inpatient));
     }
 

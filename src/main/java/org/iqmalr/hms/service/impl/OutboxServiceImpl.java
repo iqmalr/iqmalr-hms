@@ -7,8 +7,8 @@ import org.iqmalr.hms.repository.OutboxEventRepository;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.constant.EncounterStatus;
-import org.iqmalr.hms.constant.EncounterType;
 import org.iqmalr.hms.event.EncounterStatusChanged;
+import org.iqmalr.hms.event.LabResultValidated;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -27,7 +27,7 @@ public class OutboxServiceImpl implements OutboxService {
     @EventListener
     @Transactional
     public void onEncounterStatusChanged(EncounterStatusChanged change) {
-        if (change.to() != EncounterStatus.COMPLETED || change.encounter().getType() == EncounterType.IMP) {
+        if (change.to() != EncounterStatus.COMPLETED) {
             return;
         }
         OutboxEvent event = new OutboxEvent();
@@ -37,6 +37,19 @@ public class OutboxServiceImpl implements OutboxService {
         event.setStatus(OutboxStatus.PENDING);
         event.setNextAttemptAt(Instant.now());
         events.save(event);
+    }
+
+    @Override
+    @EventListener
+    @Transactional
+    public void onLabResultValidated(LabResultValidated validated) {
+        events.findByTypeAndAggregateId(OutboxEvent.ENCOUNTER_COMPLETED, validated.encounterId()).ifPresent(event -> {
+            Instant now = Instant.now();
+            Instant leasedUntil = event.getNextAttemptAt();
+            event.setStatus(OutboxStatus.PENDING);
+            event.setAttempts(0);
+            event.setNextAttemptAt(leasedUntil.isAfter(now) ? leasedUntil.plusMillis(1) : now);
+        });
     }
 
     @Override

@@ -43,7 +43,8 @@ public class ServiceOrderController {
     @PostMapping("/orders/{id}/perform")
     @PreAuthorize(DIAGNOSTIC)
     public ResponseEntity<CommonResponse<ServiceOrder>> perform(@PathVariable UUID id, @Valid @RequestBody(required = false) PerformRequest request) {
-        return CommonResponse.of(HttpStatus.OK, "Service performed", serviceOrders.perform(id, request == null ? null : request.specimen()));
+        return CommonResponse.of(HttpStatus.OK, "Service performed", serviceOrders.perform(id,
+                request == null ? null : request.specimen(), request == null ? null : request.specimenCode()));
     }
 
     @PostMapping("/orders/{id}/result")

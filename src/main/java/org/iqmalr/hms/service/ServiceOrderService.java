@@ -9,7 +9,7 @@ import java.util.UUID;
 public interface ServiceOrderService {
     ServiceOrder order(UUID encounterId, UUID serviceId);
 
-    ServiceOrder perform(UUID orderId, String specimen);
+    ServiceOrder perform(UUID orderId, String specimen, String specimenCode);
 
     ServiceOrder recordResult(UUID orderId, String result);
 

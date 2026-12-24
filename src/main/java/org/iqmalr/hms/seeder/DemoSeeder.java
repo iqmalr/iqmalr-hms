@@ -113,8 +113,8 @@ public class DemoSeeder implements ApplicationRunner {
         for (DayOfWeek day : DayOfWeek.values()) {
             scheduleService.create(new ScheduleRequest(practitionerId, departmentId, day, LocalTime.MIN, LocalTime.of(23, 59), 50));
         }
-        medicalServiceService.create(new ServiceRequest("Registration fee", ServiceCategory.REGISTRATION, 10_000, null));
-        medicalServiceService.create(new ServiceRequest("General physical examination", ServiceCategory.PROCEDURE, 50_000, "89.7"));
+        medicalServiceService.create(new ServiceRequest("Registration fee", ServiceCategory.REGISTRATION, 10_000, null, null));
+        medicalServiceService.create(new ServiceRequest("General physical examination", ServiceCategory.PROCEDURE, 50_000, "89.7", null));
         jdbc.batchUpdate("INSERT INTO m_icd10 (code, description) VALUES (?, ?) ON CONFLICT (code) DO NOTHING", List.of(
                 new Object[]{"J06.9", "Acute upper respiratory infection, unspecified"},
                 new Object[]{"K30", "Functional dyspepsia"}));

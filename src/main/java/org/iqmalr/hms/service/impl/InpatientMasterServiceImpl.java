@@ -123,6 +123,7 @@ public class InpatientMasterServiceImpl implements InpatientMasterService {
     private Bed apply(Bed bed, BedRequest request) {
         bed.setRoomId(find(rooms, request.roomId(), "Room").getId());
         bed.setCode(request.code().trim());
+        bed.setSatusehatLocationId(request.satusehatLocationId());
         return bed;
     }
 }

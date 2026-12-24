@@ -28,4 +28,5 @@ public class MedicalService extends FacilityEntity {
     @Column(nullable = false)
     private long price;
     private String icd9Code;
+    private String loincCode;
 }
