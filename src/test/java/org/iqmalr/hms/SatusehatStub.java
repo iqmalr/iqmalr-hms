@@ -14,7 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 final class SatusehatStub {
-    record Call(String method, String path, String clientId) {
+    record Call(String method, String path, String clientId, String body) {
     }
 
     static final String TOKEN_PATH = "/oauth2/v1/accesstoken";
@@ -97,11 +97,11 @@ final class SatusehatStub {
         String path = exchange.getRequestURI().getPath();
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         if (path.equals(TOKEN_PATH)) {
-            calls.add(new Call(method, path, formValue(body, "client_id")));
+            calls.add(new Call(method, path, formValue(body, "client_id"), body));
             reply(exchange, 200, "{\"access_token\":\"token-%d\",\"expires_in\":3599}".formatted(tokensIssued.incrementAndGet()));
             return;
         }
-        calls.add(new Call(method, path, null));
+        calls.add(new Call(method, path, null, body));
         if (unauthorizedResponses.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
             reply(exchange, 401, "{\"resourceType\":\"OperationOutcome\"}");
         } else if (failWithStatus != 0) {

@@ -23,12 +23,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Slf4j
 @Component
 public class OutboxWorker {
-    private record ClaimedEvent(UUID id, UUID facilityId, UUID encounterId, int attempts) {
+    private record ClaimedEvent(UUID id, UUID facilityId, UUID encounterId, int attempts, OffsetDateTime leasedUntil) {
     }
 
     private record DiagnosisRow(UUID id, String code, String description, String satusehatId) {
@@ -56,6 +57,30 @@ public class OutboxWorker {
         }
     }
 
+    private record BedStay(String locationId, String name, String careClass, Instant from, Instant to) {
+    }
+
+    private record DoseRow(UUID id, UUID orderId, int quantity, Instant givenAt) {
+    }
+
+    private record LabRow(UUID id, String loinc, String name, String specimen, String specimenCode, String result,
+                          Instant orderedAt, Instant collectedAt, Instant resultedAt, Instant validatedAt) {
+    }
+
+    private record Subject(String ihsNumber, String patientName, String practitionerId, String organizationId, String encounterId) {
+        Map<String, Object> patient() {
+            return Map.of("reference", "Patient/" + ihsNumber, "display", patientName);
+        }
+
+        Map<String, Object> encounter() {
+            return Map.of("reference", "Encounter/" + encounterId);
+        }
+
+        List<Map<String, Object>> organization() {
+            return List.of(Map.of("reference", "Organization/" + organizationId));
+        }
+    }
+
     private record Ingredient(String kfaCode, String name, String unit, int quantity) {
     }
 
@@ -66,6 +91,9 @@ public class OutboxWorker {
     private static final String KFA_SYSTEM = "http://sys-ids.kemkes.go.id/kfa";
     private static final String DRUG_FORM_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm";
     private static final Map<String, String> DRUG_FORMS = Map.of("tablet", "TAB", "capsule", "CAP", "kapsul", "CAP");
+    private static final Map<String, List<String>> CARE_CLASSES = Map.of(
+            "VVIP", List.of("vvip", "Kelas VVIP"), "VIP", List.of("vip", "Kelas VIP"),
+            "CLASS_1", List.of("1", "Kelas 1"), "CLASS_2", List.of("2", "Kelas 2"), "CLASS_3", List.of("3", "Kelas 3"));
     private static final Duration LEASE = Duration.ofMinutes(5);
     private static final Duration MAX_BACKOFF = Duration.ofHours(1);
     private static final int BATCH_SIZE = 10;
@@ -92,7 +120,8 @@ public class OutboxWorker {
         for (ClaimedEvent event : claim()) {
             try {
                 send(event);
-                jdbc.update("UPDATE t_outbox_event SET status = 'SENT', last_error = NULL, updated_at = now() WHERE id = ?", event.id());
+                jdbc.update("UPDATE t_outbox_event SET status = 'SENT', last_error = NULL, updated_at = now() WHERE id = ? AND next_attempt_at = ?",
+                        event.id(), event.leasedUntil());
             } catch (SatusehatException e) {
                 fail(event, e.isRetryable(), e.getMessage());
             } catch (RuntimeException e) {
@@ -111,9 +140,10 @@ public class OutboxWorker {
                             ORDER BY created_at
                             LIMIT ?
                             FOR UPDATE SKIP LOCKED)
-                        RETURNING id, facility_id, aggregate_id, attempts""",
+                        RETURNING id, facility_id, aggregate_id, attempts, next_attempt_at""",
                 (row, index) -> new ClaimedEvent(row.getObject("id", UUID.class), row.getObject("facility_id", UUID.class),
-                        row.getObject("aggregate_id", UUID.class), row.getInt("attempts")),
+                        row.getObject("aggregate_id", UUID.class), row.getInt("attempts"),
+                        row.getObject("next_attempt_at", OffsetDateTime.class)),
                 (double) LEASE.toSeconds(), BATCH_SIZE);
     }
 
@@ -134,7 +164,7 @@ public class OutboxWorker {
 
     private void send(ClaimedEvent event) {
         Map<String, Object> row = jdbc.queryForMap("""
-                SELECT e.satusehat_id AS encounter_satusehat_id,
+                SELECT e.satusehat_id AS encounter_satusehat_id, e.type AS encounter_type,
                        p.id AS patient_id, p.full_name, p.nik_encrypted, p.ihs_number,
                        pr.name AS practitioner_name, pr.satusehat_practitioner_id,
                        d.name AS department_name, d.satusehat_location_id,
@@ -151,7 +181,9 @@ public class OutboxWorker {
                 required(row, "satusehat_client_id", "The facility has no SATUSEHAT client ID"),
                 crypto.decrypt(required(row, "satusehat_client_secret_encrypted", "The facility has no SATUSEHAT client secret")));
         String practitionerId = required(row, "satusehat_practitioner_id", "The practitioner has no SATUSEHAT practitioner ID");
-        String locationId = required(row, "satusehat_location_id", "The department has no SATUSEHAT location ID");
+        boolean inpatient = "IMP".equals(row.get("encounter_type"));
+        String locationId = inpatient ? null : required(row, "satusehat_location_id", "The department has no SATUSEHAT location ID");
+        List<BedStay> stays = inpatient ? bedStays(event.encounterId()) : List.of();
         String patientName = (String) row.get("full_name");
 
         String ihsNumber = (String) row.get("ihs_number");
@@ -167,6 +199,9 @@ public class OutboxWorker {
         Timeline timeline = timeline(event.encounterId());
         Map<String, Object> encounter = encounterResource(event.encounterId(), organizationId, ihsNumber, patientName,
                 practitionerId, (String) row.get("practitioner_name"), locationId, (String) row.get("department_name"), timeline);
+        if (inpatient) {
+            admitted(encounter, stays);
+        }
 
         String encounterSatusehatId = (String) row.get("encounter_satusehat_id");
         if (encounterSatusehatId == null) {
@@ -224,8 +259,230 @@ public class OutboxWorker {
             }
         }
 
-        client.update(credentials, "Encounter", encounterSatusehatId,
-                finished(encounter, encounterSatusehatId, timeline, diagnosisReferences));
+        Subject subject = new Subject(ihsNumber, patientName, practitionerId, organizationId, encounterSatusehatId);
+        sendInpatientMedication(credentials, subject, event.encounterId());
+        sendLaboratory(credentials, subject, event.encounterId());
+
+        client.update(credentials, "Encounter", encounterSatusehatId, inpatient
+                ? discharged(encounter, encounterSatusehatId, stays, timeline, diagnosisReferences)
+                : finished(encounter, encounterSatusehatId, timeline, diagnosisReferences));
+    }
+
+    private String sendOnce(Credentials credentials, UUID sourceId, String type, Supplier<Map<String, Object>> resource) {
+        List<String> sent = jdbc.queryForList("SELECT satusehat_id FROM t_satusehat_resource WHERE source_id = ? AND resource_type = ?",
+                String.class, sourceId, type);
+        if (!sent.isEmpty()) {
+            return sent.getFirst();
+        }
+        String id = client.create(credentials, type, resource.get());
+        jdbc.update("INSERT INTO t_satusehat_resource (source_id, resource_type, satusehat_id) VALUES (?, ?, ?)", sourceId, type, id);
+        return id;
+    }
+
+    private List<BedStay> bedStays(UUID encounterId) {
+        return jdbc.query("""
+                        SELECT b.satusehat_location_id, r.name || ', bed ' || b.code AS name, r.care_class, a.assigned_at, a.released_at
+                        FROM t_bed_assignment a
+                        JOIN m_bed b ON b.id = a.bed_id
+                        JOIN m_room r ON r.id = b.room_id
+                        WHERE a.encounter_id = ?
+                        ORDER BY a.assigned_at""",
+                (row, index) -> {
+                    String locationId = row.getString("satusehat_location_id");
+                    if (locationId == null || locationId.isBlank()) {
+                        throw SatusehatException.permanent("The bed " + row.getString("name") + " has no SATUSEHAT location ID");
+                    }
+                    return new BedStay(locationId, row.getString("name"), row.getString("care_class"),
+                            row.getObject("assigned_at", OffsetDateTime.class).toInstant(),
+                            row.getObject("released_at", OffsetDateTime.class).toInstant());
+                }, encounterId);
+    }
+
+    private static void admitted(Map<String, Object> resource, List<BedStay> stays) {
+        Instant admittedAt = stays.getFirst().from();
+        resource.put("status", "in-progress");
+        resource.put("class", Map.of("system", "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code", "IMP", "display", "inpatient encounter"));
+        resource.put("period", Map.of("start", FHIR_TIME.format(admittedAt)));
+        resource.put("statusHistory", List.of(Map.of("status", "in-progress", "period", Map.of("start", FHIR_TIME.format(admittedAt)))));
+        resource.put("location", stays.stream().map(OutboxWorker::location).toList());
+    }
+
+    private static Map<String, Object> location(BedStay stay) {
+        Map<String, Object> location = new LinkedHashMap<>();
+        location.put("location", Map.of("reference", "Location/" + stay.locationId(), "display", stay.name()));
+        location.put("period", period(stay.from(), stay.to()));
+        List<String> careClass = CARE_CLASSES.get(stay.careClass());
+        if (careClass != null) {
+            location.put("extension", List.of(Map.of(
+                    "url", "https://fhir.kemkes.go.id/r4/StructureDefinition/ServiceClass",
+                    "extension", List.of(Map.of("url", "value", "valueCodeableConcept", coding(
+                            "http://terminology.kemkes.go.id/CodeSystem/locationServiceClass-Inpatient",
+                            careClass.getFirst(), careClass.getLast()))))));
+        }
+        return location;
+    }
+
+    private static Map<String, Object> discharged(Map<String, Object> admitted, String satusehatId, List<BedStay> stays,
+                                                  Timeline timeline, List<Map<String, Object>> diagnosisReferences) {
+        Instant admittedAt = stays.getFirst().from();
+        Instant dischargedAt = stays.getLast().to();
+        Map<String, Object> resource = new LinkedHashMap<>(admitted);
+        resource.put("id", satusehatId);
+        resource.put("status", "finished");
+        resource.put("period", period(admittedAt, dischargedAt));
+        resource.put("statusHistory", List.of(
+                Map.of("status", "in-progress", "period", period(admittedAt, dischargedAt)),
+                Map.of("status", "finished", "period", period(dischargedAt, timeline.finished()))));
+        resource.put("diagnosis", diagnosisReferences);
+        return resource;
+    }
+
+    private void sendInpatientMedication(Credentials credentials, Subject subject, UUID encounterId) {
+        List<MedicationRow> ordered = jdbc.query("""
+                        SELECT o.id, m.id AS medicine_id, m.kfa_code, m.name, m.unit, o.instructions, o.quantity, o.created_at
+                        FROM t_medication_order o
+                        JOIN m_medicine m ON m.id = o.medicine_id
+                        WHERE o.encounter_id = ? AND m.kfa_code ~ '^9[23][0-9]{6}$'
+                        ORDER BY o.created_at""",
+                (row, index) -> new MedicationRow(row.getObject("id", UUID.class), row.getObject("id", UUID.class),
+                        row.getObject("medicine_id", UUID.class), row.getString("kfa_code"), row.getString("name"), row.getString("unit"),
+                        row.getString("instructions"), row.getInt("quantity"), 0,
+                        row.getObject("created_at", OffsetDateTime.class).toInstant(), null, null, null, null, List.of()),
+                encounterId);
+        for (MedicationRow medication : ordered) {
+            String requestId = sendOnce(credentials, medication.itemId(), "MedicationRequest", () -> {
+                Map<String, Object> resource = medicationRequestResource(medication, subject.organizationId(), subject.ihsNumber(),
+                        subject.patientName(), subject.practitionerId(), subject.encounterId());
+                resource.put("category", List.of(inpatientCategory()));
+                return resource;
+            });
+            if (!medication.dispensable()) {
+                continue;
+            }
+            for (DoseRow dose : doses(medication.itemId())) {
+                sendOnce(credentials, dose.id(), "MedicationAdministration",
+                        () -> administrationResource(medication, dose, subject, requestId));
+            }
+        }
+    }
+
+    private List<DoseRow> doses(UUID orderId) {
+        return jdbc.query("SELECT id, quantity, created_at FROM t_medication_administration WHERE order_id = ? ORDER BY created_at",
+                (row, index) -> new DoseRow(row.getObject("id", UUID.class), orderId, row.getInt("quantity"),
+                        row.getObject("created_at", OffsetDateTime.class).toInstant()),
+                orderId);
+    }
+
+    private static Map<String, Object> inpatientCategory() {
+        return coding("http://terminology.hl7.org/CodeSystem/medicationrequest-category", "inpatient", "Inpatient");
+    }
+
+    private static Map<String, Object> administrationResource(MedicationRow medication, DoseRow dose, Subject subject, String requestId) {
+        Map<String, Object> resource = medicationResource("MedicationAdministration", medication, subject.organizationId());
+        resource.put("identifier", List.of(Map.of("system", "http://sys-ids.kemkes.go.id/medication-administration/" + subject.organizationId(),
+                "use", "official", "value", dose.id().toString())));
+        resource.put("status", "completed");
+        resource.put("category", coding("http://terminology.hl7.org/CodeSystem/medication-admin-category", "inpatient", "Inpatient"));
+        resource.put("subject", subject.patient());
+        resource.put("context", subject.encounter());
+        resource.put("effectivePeriod", period(dose.givenAt(), dose.givenAt()));
+        resource.put("request", Map.of("reference", "MedicationRequest/" + requestId));
+        resource.put("dosage", Map.of("dose", quantity(medication, dose.quantity())));
+        return resource;
+    }
+
+    private void sendLaboratory(Credentials credentials, Subject subject, UUID encounterId) {
+        List<LabRow> results = jdbc.query("""
+                        SELECT o.id, s.loinc_code, s.name, o.specimen, o.specimen_code, o.result,
+                               o.created_at, o.performed_at, o.resulted_at, o.validated_at
+                        FROM t_service_order o
+                        JOIN m_service s ON s.id = o.service_id
+                        WHERE o.encounter_id = ? AND o.status = 'VALIDATED' AND btrim(s.loinc_code) <> '' AND o.specimen_code IS NOT NULL
+                        ORDER BY o.created_at""",
+                (row, index) -> new LabRow(row.getObject("id", UUID.class), row.getString("loinc_code"), row.getString("name"),
+                        row.getString("specimen"), row.getString("specimen_code"), row.getString("result"),
+                        row.getObject("created_at", OffsetDateTime.class).toInstant(),
+                        row.getObject("performed_at", OffsetDateTime.class).toInstant(),
+                        row.getObject("resulted_at", OffsetDateTime.class).toInstant(),
+                        row.getObject("validated_at", OffsetDateTime.class).toInstant()),
+                encounterId);
+        for (LabRow lab : results) {
+            String requestId = sendOnce(credentials, lab.id(), "ServiceRequest", () -> labRequestResource(lab, subject));
+            String specimenId = sendOnce(credentials, lab.id(), "Specimen", () -> specimenResource(lab, subject, requestId));
+            String observationId = sendOnce(credentials, lab.id(), "Observation",
+                    () -> labObservationResource(lab, subject, requestId, specimenId));
+            sendOnce(credentials, lab.id(), "DiagnosticReport",
+                    () -> diagnosticReportResource(lab, subject, requestId, specimenId, observationId));
+        }
+    }
+
+    private static Map<String, Object> labIdentifier(String type, LabRow lab, Subject subject) {
+        return Map.of("system", "http://sys-ids.kemkes.go.id/" + type + "/" + subject.organizationId(), "value", lab.id().toString());
+    }
+
+    private static Map<String, Object> labRequestResource(LabRow lab, Subject subject) {
+        Map<String, Object> resource = new LinkedHashMap<>();
+        resource.put("resourceType", "ServiceRequest");
+        resource.put("identifier", List.of(labIdentifier("servicerequest", lab, subject)));
+        resource.put("status", "completed");
+        resource.put("intent", "order");
+        resource.put("category", List.of(coding("http://snomed.info/sct", "108252007", "Laboratory procedure")));
+        resource.put("code", coding("http://loinc.org", lab.loinc(), lab.name()));
+        resource.put("subject", subject.patient());
+        resource.put("encounter", subject.encounter());
+        resource.put("authoredOn", FHIR_TIME.format(lab.orderedAt()));
+        resource.put("requester", Map.of("reference", "Practitioner/" + subject.practitionerId()));
+        resource.put("performer", subject.organization());
+        return resource;
+    }
+
+    private static Map<String, Object> specimenResource(LabRow lab, Subject subject, String requestId) {
+        Map<String, Object> resource = new LinkedHashMap<>();
+        resource.put("resourceType", "Specimen");
+        resource.put("identifier", List.of(labIdentifier("specimen", lab, subject)));
+        resource.put("status", "available");
+        resource.put("type", coding("http://snomed.info/sct", lab.specimenCode(), lab.specimen()));
+        resource.put("subject", subject.patient());
+        resource.put("request", List.of(Map.of("reference", "ServiceRequest/" + requestId)));
+        resource.put("collection", Map.of("collectedDateTime", FHIR_TIME.format(lab.collectedAt())));
+        return resource;
+    }
+
+    private static Map<String, Object> labObservationResource(LabRow lab, Subject subject, String requestId, String specimenId) {
+        Map<String, Object> resource = new LinkedHashMap<>();
+        resource.put("resourceType", "Observation");
+        resource.put("identifier", List.of(labIdentifier("observation", lab, subject)));
+        resource.put("basedOn", List.of(Map.of("reference", "ServiceRequest/" + requestId)));
+        resource.put("status", "final");
+        resource.put("category", List.of(coding("http://terminology.hl7.org/CodeSystem/observation-category", "laboratory", "Laboratory")));
+        resource.put("code", coding("http://loinc.org", lab.loinc(), lab.name()));
+        resource.put("subject", subject.patient());
+        resource.put("encounter", subject.encounter());
+        resource.put("specimen", Map.of("reference", "Specimen/" + specimenId));
+        resource.put("effectiveDateTime", FHIR_TIME.format(lab.resultedAt()));
+        resource.put("issued", FHIR_TIME.format(lab.validatedAt()));
+        resource.put("performer", subject.organization());
+        resource.put("valueString", lab.result());
+        return resource;
+    }
+
+    private static Map<String, Object> diagnosticReportResource(LabRow lab, Subject subject, String requestId, String specimenId,
+                                                                String observationId) {
+        Map<String, Object> resource = new LinkedHashMap<>();
+        resource.put("resourceType", "DiagnosticReport");
+        resource.put("identifier", List.of(labIdentifier("diagnostic", lab, subject)));
+        resource.put("basedOn", List.of(Map.of("reference", "ServiceRequest/" + requestId)));
+        resource.put("status", "final");
+        resource.put("category", List.of(coding("http://terminology.hl7.org/CodeSystem/v2-0074", "LAB", "Laboratory")));
+        resource.put("code", coding("http://loinc.org", lab.loinc(), lab.name()));
+        resource.put("subject", subject.patient());
+        resource.put("encounter", subject.encounter());
+        resource.put("effectiveDateTime", FHIR_TIME.format(lab.resultedAt()));
+        resource.put("issued", FHIR_TIME.format(lab.validatedAt()));
+        resource.put("performer", subject.organization());
+        resource.put("specimen", List.of(Map.of("reference", "Specimen/" + specimenId)));
+        resource.put("result", List.of(Map.of("reference", "Observation/" + observationId)));
+        return resource;
     }
 
     private static String required(Map<String, Object> row, String column, String reasonWhenMissing) {

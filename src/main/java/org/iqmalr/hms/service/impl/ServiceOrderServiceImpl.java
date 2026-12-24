@@ -9,6 +9,7 @@ import org.iqmalr.hms.entity.Encounter;
 import org.iqmalr.hms.entity.MedicalService;
 import org.iqmalr.hms.entity.ServiceOrder;
 import org.iqmalr.hms.event.EncounterStatusChanged;
+import org.iqmalr.hms.event.LabResultValidated;
 import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.repository.EncounterRepository;
 import org.iqmalr.hms.repository.MedicalServiceRepository;
@@ -17,6 +18,7 @@ import org.iqmalr.hms.security.Current;
 import org.iqmalr.hms.service.AuditService;
 import org.iqmalr.hms.service.EncounterService;
 import org.iqmalr.hms.service.ServiceOrderService;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +35,7 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
     private final MedicalServiceRepository services;
     private final EncounterService encounterService;
     private final AuditService audit;
+    private final ApplicationEventPublisher events;
 
     @Override
     @Transactional
@@ -55,7 +58,7 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
 
     @Override
     @Transactional
-    public ServiceOrder perform(UUID orderId, String specimen) {
+    public ServiceOrder perform(UUID orderId, String specimen, String specimenCode) {
         Encounter encounter = lockEncounterOfOrder(orderId);
         requireInConsultation(encounter);
         ServiceOrder order = find(orderId, OrderStatus.ORDERED);
@@ -65,6 +68,7 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
                 throw ApiException.badRequest("A laboratory order needs the specimen type");
             }
             order.setSpecimen(specimen);
+            order.setSpecimenCode(specimenCode);
         }
         order.setStatus(OrderStatus.PERFORMED);
         order.setPerformedBy(Current.userId());
@@ -101,7 +105,9 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         order.setStatus(OrderStatus.VALIDATED);
         order.setValidatedBy(Current.userId());
         order.setValidatedAt(Instant.now());
-        return orders.saveAndFlush(order);
+        ServiceOrder validated = orders.saveAndFlush(order);
+        events.publishEvent(new LabResultValidated(order.getEncounterId()));
+        return validated;
     }
 
     @Override

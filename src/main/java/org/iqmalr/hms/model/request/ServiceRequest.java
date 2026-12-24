@@ -10,5 +10,6 @@ import org.springframework.web.bind.annotation.*;
 public record ServiceRequest(@NotBlank @Size(max = 150) String name,
                              @NotNull ServiceCategory category,
                              @PositiveOrZero long price,
-                             @Size(max = 10) String icd9Code) {
+                             @Size(max = 10) String icd9Code,
+                             @Size(max = 20) String loincCode) {
 }

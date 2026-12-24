@@ -287,9 +287,65 @@
       }
     },
     {
+      "name": "create MedicationAdministration",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/MedicationAdministration",
+        "bodyPatterns": [{ "matchesJsonPath": "$.subject.reference" }]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "MedicationAdministration", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
+      "name": "create ServiceRequest",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/ServiceRequest",
+        "bodyPatterns": [{ "matchesJsonPath": "$.subject.reference" }]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "ServiceRequest", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
+      "name": "create Specimen",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/Specimen",
+        "bodyPatterns": [{ "matchesJsonPath": "$.subject.reference" }]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "Specimen", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
+      "name": "create DiagnosticReport",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/DiagnosticReport",
+        "bodyPatterns": [{ "matchesJsonPath": "$.subject.reference" }]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "DiagnosticReport", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
       "name": "invalid payload",
       "priority": 9,
-      "request": { "urlPathPattern": "/fhir-r4/v1/(Encounter|Condition|Observation|Procedure|AllergyIntolerance|MedicationRequest|MedicationDispense)(/[^/]+)?", "method": "ANY" },
+      "request": { "urlPathPattern": "/fhir-r4/v1/(Encounter|Condition|Observation|Procedure|AllergyIntolerance|MedicationRequest|MedicationDispense|MedicationAdministration|ServiceRequest|Specimen|DiagnosticReport)(/[^/]+)?", "method": "ANY" },
       "response": {
         "status": 400,
         "headers": { "Content-Type": "application/json" },

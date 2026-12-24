@@ -22,4 +22,5 @@ public class Bed extends FacilityEntity {
     private UUID roomId;
     @Column(nullable = false)
     private String code;
+    private String satusehatLocationId;
 }

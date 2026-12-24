@@ -26,6 +26,7 @@ public class ServiceOrder extends FacilityEntity {
     @Column(nullable = false, updatable = false)
     private ServiceCategory category;
     private String specimen;
+    private String specimenCode;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private OrderStatus status;
