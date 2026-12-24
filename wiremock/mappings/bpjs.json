@@ -1,0 +1,381 @@
+{
+  "mappings": [
+    {
+      "name": "bpjs participant not found by NIK",
+      "priority": 3,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/vclaim-rest/Peserta/nik/0{16}/tglSEP/\\d{4}-\\d{2}-\\d{2}",
+        "headers": {
+          "X-cons-id": {
+            "matches": ".+"
+          },
+          "X-timestamp": {
+            "matches": ".+"
+          },
+          "X-signature": {
+            "matches": ".+"
+          },
+          "user_key": {
+            "matches": ".+"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "metaData": {
+            "code": "201",
+            "message": "Peserta tidak ditemukan"
+          },
+          "response": null
+        },
+        "transformers": [
+          "response-template"
+        ]
+      }
+    },
+    {
+      "name": "bpjs inactive participant by NIK",
+      "priority": 3,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/vclaim-rest/Peserta/nik/9{16}/tglSEP/\\d{4}-\\d{2}-\\d{2}",
+        "headers": {
+          "X-cons-id": {
+            "matches": ".+"
+          },
+          "X-timestamp": {
+            "matches": ".+"
+          },
+          "X-signature": {
+            "matches": ".+"
+          },
+          "user_key": {
+            "matches": ".+"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "metaData": {
+            "code": "200",
+            "message": "OK"
+          },
+          "response": {
+            "peserta": {
+              "noKartu": "0009999999999",
+              "nik": "9999999999999999",
+              "nama": "PESERTA DUMMY",
+              "statusPeserta": {
+                "kode": "1",
+                "keterangan": "TIDAK AKTIF"
+              },
+              "hakKelas": {
+                "kode": "3",
+                "keterangan": "KELAS III"
+              },
+              "jenisPeserta": {
+                "kode": "21",
+                "keterangan": "PEKERJA MANDIRI"
+              }
+            }
+          }
+        },
+        "transformers": [
+          "response-template"
+        ]
+      }
+    },
+    {
+      "name": "bpjs participant by NIK",
+      "priority": 5,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/vclaim-rest/Peserta/nik/\\d{16}/tglSEP/\\d{4}-\\d{2}-\\d{2}",
+        "headers": {
+          "X-cons-id": {
+            "matches": ".+"
+          },
+          "X-timestamp": {
+            "matches": ".+"
+          },
+          "X-signature": {
+            "matches": ".+"
+          },
+          "user_key": {
+            "matches": ".+"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "metaData": {
+            "code": "200",
+            "message": "OK"
+          },
+          "response": {
+            "peserta": {
+              "noKartu": "0001234567890",
+              "nik": "{{request.pathSegments.[3]}}",
+              "nama": "PESERTA DUMMY",
+              "statusPeserta": {
+                "kode": "0",
+                "keterangan": "AKTIF"
+              },
+              "hakKelas": {
+                "kode": "3",
+                "keterangan": "KELAS III"
+              },
+              "jenisPeserta": {
+                "kode": "21",
+                "keterangan": "PEKERJA MANDIRI"
+              }
+            }
+          }
+        },
+        "transformers": [
+          "response-template"
+        ]
+      }
+    },
+    {
+      "name": "bpjs participant by card number",
+      "priority": 5,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/vclaim-rest/Peserta/nokartu/\\d{13}/tglSEP/\\d{4}-\\d{2}-\\d{2}",
+        "headers": {
+          "X-cons-id": {
+            "matches": ".+"
+          },
+          "X-timestamp": {
+            "matches": ".+"
+          },
+          "X-signature": {
+            "matches": ".+"
+          },
+          "user_key": {
+            "matches": ".+"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "metaData": {
+            "code": "200",
+            "message": "OK"
+          },
+          "response": {
+            "peserta": {
+              "noKartu": "{{request.pathSegments.[3]}}",
+              "nik": "9271060312000001",
+              "nama": "PESERTA DUMMY",
+              "statusPeserta": {
+                "kode": "0",
+                "keterangan": "AKTIF"
+              },
+              "hakKelas": {
+                "kode": "3",
+                "keterangan": "KELAS III"
+              },
+              "jenisPeserta": {
+                "kode": "21",
+                "keterangan": "PEKERJA MANDIRI"
+              }
+            }
+          }
+        },
+        "transformers": [
+          "response-template"
+        ]
+      }
+    },
+    {
+      "name": "bpjs insert SEP",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPathPattern": "/vclaim-rest/SEP/2\\.0/insert",
+        "headers": {
+          "X-cons-id": {
+            "matches": ".+"
+          },
+          "X-timestamp": {
+            "matches": ".+"
+          },
+          "X-signature": {
+            "matches": ".+"
+          },
+          "user_key": {
+            "matches": ".+"
+          }
+        },
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$.request.t_sep.noKartu"
+          },
+          {
+            "matchesJsonPath": "$.request.t_sep.tglSep"
+          },
+          {
+            "matchesJsonPath": "$.request.t_sep.ppkPelayanan"
+          },
+          {
+            "matchesJsonPath": "$.request.t_sep.jnsPelayanan"
+          },
+          {
+            "matchesJsonPath": "$.request.t_sep.diagAwal"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "metaData": {
+            "code": "200",
+            "message": "OK"
+          },
+          "response": {
+            "sep": {
+              "noSep": "0001R001{{now format='MMyy'}}V{{randomValue length=6 type='NUMERIC'}}",
+              "tglSep": "{{jsonPath request.body '$.request.t_sep.tglSep'}}",
+              "peserta": {
+                "noKartu": "{{jsonPath request.body '$.request.t_sep.noKartu'}}"
+              }
+            }
+          }
+        },
+        "transformers": [
+          "response-template"
+        ]
+      }
+    },
+    {
+      "name": "bpjs delete SEP",
+      "priority": 5,
+      "request": {
+        "method": "DELETE",
+        "urlPathPattern": "/vclaim-rest/SEP/2\\.0/delete",
+        "headers": {
+          "X-cons-id": {
+            "matches": ".+"
+          },
+          "X-timestamp": {
+            "matches": ".+"
+          },
+          "X-signature": {
+            "matches": ".+"
+          },
+          "user_key": {
+            "matches": ".+"
+          }
+        },
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$.request.t_sep.noSep"
+          },
+          {
+            "matchesJsonPath": "$.request.t_sep.user"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "metaData": {
+            "code": "200",
+            "message": "OK"
+          },
+          "response": "{{jsonPath request.body '$.request.t_sep.noSep'}}"
+        },
+        "transformers": [
+          "response-template"
+        ]
+      }
+    },
+    {
+      "name": "bpjs invalid payload",
+      "priority": 9,
+      "request": {
+        "method": "ANY",
+        "urlPathPattern": "/vclaim-rest/SEP/.*",
+        "headers": {
+          "X-cons-id": {
+            "matches": ".+"
+          },
+          "X-timestamp": {
+            "matches": ".+"
+          },
+          "X-signature": {
+            "matches": ".+"
+          },
+          "user_key": {
+            "matches": ".+"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "metaData": {
+            "code": "201",
+            "message": "Data tidak lengkap (mock validation)"
+          },
+          "response": null
+        },
+        "transformers": [
+          "response-template"
+        ]
+      }
+    },
+    {
+      "name": "bpjs missing headers",
+      "priority": 10,
+      "request": {
+        "method": "ANY",
+        "urlPathPattern": "/vclaim-rest/.*"
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "metaData": {
+            "code": "401",
+            "message": "Missing BPJS signature headers (mock validation)"
+          },
+          "response": null
+        },
+        "transformers": [
+          "response-template"
+        ]
+      }
+    }
+  ]
+}

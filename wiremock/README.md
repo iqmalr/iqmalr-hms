@@ -28,3 +28,27 @@ curl -X POST localhost:8089/__admin/scenarios/reset
 ```sh
 curl -X POST localhost:8089/__admin/settings -d '{"fixedDelay":3000}'
 ```
+
+# BPJS VClaim mock
+
+Stubs for practice, served by the same WireMock on `http://localhost:8089/vclaim-rest`. The application does not call them yet.
+
+| Endpoint | Behaviour |
+|---|---|
+| `GET /Peserta/nik/{nik}/tglSEP/{yyyy-MM-dd}` | active participant; NIK of all zeros is not found, all nines is inactive |
+| `GET /Peserta/nokartu/{13 digits}/tglSEP/{yyyy-MM-dd}` | active participant |
+| `POST /SEP/2.0/insert` | returns a new `noSep` |
+| `DELETE /SEP/2.0/delete` | echoes the deleted `noSep` |
+
+Every call needs the headers `X-cons-id`, `X-timestamp`, `X-signature` and `user_key`; their values are not checked.
+
+```sh
+curl -H 'X-cons-id: 1' -H 'X-timestamp: 1' -H 'X-signature: x' -H 'user_key: x' \
+  localhost:8089/vclaim-rest/Peserta/nik/9271060312000001/tglSEP/2026-12-24
+```
+
+Differences from the real service:
+
+- Real responses carry `response` as an AES-256 encrypted, LZ-string compressed string. The mock returns plain JSON.
+- Real `X-signature` is HMAC-SHA256 and is verified.
+- Response fields are a subset and have not been verified against the official catalog.
