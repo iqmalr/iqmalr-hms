@@ -133,6 +133,9 @@ public class EncounterServiceImpl implements EncounterService {
         if (target == EncounterStatus.CANCELLED && !StringUtils.hasText(reason)) {
             throw ApiException.badRequest("A reason is required to cancel an encounter");
         }
+        if (target == EncounterStatus.CANCELLED && encounter.getSepNumber() != null) {
+            throw ApiException.conflict("Delete the SEP before cancelling the encounter");
+        }
         encounter.setStatus(target);
         encounters.saveAndFlush(encounter);
         recordHistory(encounter, from, reason);

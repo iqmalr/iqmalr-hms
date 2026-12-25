@@ -64,6 +64,7 @@ services:
       SATUSEHAT_BASE_URL: ${SATUSEHAT_BASE_URL_DOCKER:-}
       SATUSEHAT_RME_BASE_URL: ${SATUSEHAT_RME_BASE_URL_DOCKER:-}
       SATUSEHAT_MOCK_URL: http://satusehat-mock:8080
+      BPJS_BASE_URL: http://satusehat-mock:8080/vclaim-rest
       ORGANIZATION_ID: ${ORGANIZATION_ID:-}
       CLIENT_ID: ${CLIENT_ID:-}
       CLIENT_SECRET: ${CLIENT_SECRET:-}

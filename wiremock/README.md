@@ -31,7 +31,7 @@ curl -X POST localhost:8089/__admin/settings -d '{"fixedDelay":3000}'
 
 # BPJS VClaim mock
 
-Stubs for practice, served by the same WireMock on `http://localhost:8089/vclaim-rest`. The application does not call them yet.
+Served by the same WireMock on `http://localhost:8089/vclaim-rest`, which is the application default (`BPJS_BASE_URL`).
 
 | Endpoint | Behaviour |
 |---|---|

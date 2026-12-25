@@ -43,4 +43,5 @@ public class Encounter extends FacilityEntity {
     private long version;
     @Column(insertable = false, updatable = false)
     private String satusehatId;
+    private String sepNumber;
 }
