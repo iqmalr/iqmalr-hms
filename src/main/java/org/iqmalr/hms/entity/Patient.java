@@ -40,6 +40,7 @@ public class Patient extends BaseEntity {
     @Column(nullable = false)
     private PayerType payerType;
     private String bpjsNumber;
+    private boolean unidentified;
     @Column(insertable = false, updatable = false)
     private String ihsNumber;
 }

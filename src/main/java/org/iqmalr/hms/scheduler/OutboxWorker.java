@@ -202,6 +202,9 @@ public class OutboxWorker {
         if (inpatient) {
             admitted(encounter, stays);
         }
+        if ("EMER".equals(row.get("encounter_type"))) {
+            encounter.put("class", Map.of("system", "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code", "EMER", "display", "emergency"));
+        }
 
         String encounterSatusehatId = (String) row.get("encounter_satusehat_id");
         if (encounterSatusehatId == null) {

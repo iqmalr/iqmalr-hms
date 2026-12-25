@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.model.response.CommonResponse;
 import org.iqmalr.hms.model.request.AllergyRequest;
+import org.iqmalr.hms.model.request.MergeRequest;
 import org.iqmalr.hms.model.request.PatientRequest;
 import org.iqmalr.hms.model.response.PatientResponse;
 import org.springframework.data.domain.Page;
@@ -41,6 +42,12 @@ public class PatientController {
     @PreAuthorize(CAN_WRITE)
     public ResponseEntity<CommonResponse<PatientResponse>> update(@PathVariable UUID id, @Valid @RequestBody PatientRequest request) {
         return CommonResponse.of(HttpStatus.OK, "Patient updated", patientService.update(id, request));
+    }
+
+    @PostMapping("/{id}/merge")
+    @PreAuthorize(CAN_WRITE)
+    public ResponseEntity<CommonResponse<PatientResponse>> merge(@PathVariable UUID id, @Valid @RequestBody MergeRequest request) {
+        return CommonResponse.of(HttpStatus.OK, "Patient merged", patientService.merge(id, request.targetPatientId()));
     }
 
     @DeleteMapping("/{id}")

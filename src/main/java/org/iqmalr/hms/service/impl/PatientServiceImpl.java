@@ -5,6 +5,7 @@ import org.iqmalr.hms.service.PatientService;
 import org.iqmalr.hms.service.AuditService;
 import org.iqmalr.hms.service.CryptoService;
 import org.iqmalr.hms.constant.PayerType;
+import org.iqmalr.hms.constant.Sex;
 import org.iqmalr.hms.entity.Patient;
 import org.iqmalr.hms.entity.PatientAllergy;
 import org.iqmalr.hms.repository.PatientAllergyRepository;
@@ -28,6 +29,7 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -35,6 +37,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class PatientServiceImpl implements PatientService {
     private static final int NIK_VISIBLE_DIGITS = 4;
+    private static final List<String> PATIENT_TABLES = List.of(
+            "t_encounter", "t_invoice", "t_bed_assignment", "t_clinical_note", "m_patient_allergy");
 
     private final PatientRepository patients;
     private final PatientAllergyRepository allergies;
@@ -46,13 +50,40 @@ public class PatientServiceImpl implements PatientService {
     @Transactional
     public PatientResponse register(PatientRequest request) {
         validatePayer(request);
-        Long sequence = jdbc.queryForObject(
-                "UPDATE m_mrn_counter SET last_value = last_value + 1 WHERE id = 1 RETURNING last_value", Long.class);
+        String mrn = nextMrn();
         rejectDuplicates(request, null);
         Patient patient = new Patient();
-        patient.setMrn("%08d".formatted(Objects.requireNonNull(sequence)));
+        patient.setMrn(mrn);
         apply(patient, request);
         return toResponse(patients.save(patient), List.of());
+    }
+
+    @Override
+    @Transactional
+    public PatientResponse registerUnidentified(Sex sex, int estimatedAge) {
+        Patient patient = new Patient();
+        patient.setMrn(nextMrn());
+        patient.setFullName("Unidentified " + sex.name().toLowerCase(Locale.ROOT) + " " + patient.getMrn());
+        patient.setBirthDate(Current.today().minusYears(estimatedAge));
+        patient.setSex(sex);
+        patient.setPayerType(PayerType.SELF_PAY);
+        patient.setUnidentified(true);
+        return toResponse(patients.save(patient), List.of());
+    }
+
+    @Override
+    @Transactional
+    public PatientResponse merge(UUID sourceId, UUID targetId) {
+        jdbc.queryForList("SELECT id FROM m_patient WHERE id = ? FOR UPDATE", sourceId);
+        Patient source = find(sourceId);
+        Patient target = find(targetId);
+        if (!source.isUnidentified() || target.isUnidentified()) {
+            throw ApiException.conflict("Only an unidentified patient can be merged, and only into an identified one");
+        }
+        jdbc.update("UPDATE m_patient SET merged_into_id = ?, deleted_at = now(), updated_at = now() WHERE id = ?", targetId, sourceId);
+        PATIENT_TABLES.forEach(table -> jdbc.update("UPDATE " + table + " SET patient_id = ? WHERE patient_id = ?", targetId, sourceId));
+        audit.record("MERGE", "Patient", sourceId, targetId);
+        return toResponse(target, allergies.findByPatientId(targetId));
     }
 
     @Override
@@ -135,6 +166,12 @@ public class PatientServiceImpl implements PatientService {
                 .orElseThrow(() -> ApiException.notFound("Allergy")));
     }
 
+    private String nextMrn() {
+        Long sequence = jdbc.queryForObject(
+                "UPDATE m_mrn_counter SET last_value = last_value + 1 WHERE id = 1 RETURNING last_value", Long.class);
+        return "%08d".formatted(Objects.requireNonNull(sequence));
+    }
+
     private Patient find(UUID id) {
         return patients.findById(id).orElseThrow(() -> ApiException.notFound("Patient"));
     }
@@ -170,6 +207,7 @@ public class PatientServiceImpl implements PatientService {
     private void apply(Patient patient, PatientRequest request) {
         patient.setNikEncrypted(crypto.encrypt(request.nik()));
         patient.setNikHash(crypto.hash(request.nik()));
+        patient.setUnidentified(false);
         patient.setFullName(request.fullName().trim());
         patient.setBirthDate(request.birthDate());
         patient.setSex(request.sex());
@@ -182,7 +220,7 @@ public class PatientServiceImpl implements PatientService {
     private PatientResponse toResponse(Patient patient, List<PatientAllergy> patientAllergies) {
         return new PatientResponse(patient.getId(), patient.getMrn(), visibleNik(patient), patient.getFullName(),
                 patient.getBirthDate(), patient.getSex(), patient.getAddress(), patient.getPhone(),
-                patient.getPayerType(), patient.getBpjsNumber(), patient.getIhsNumber(), patientAllergies);
+                patient.getPayerType(), patient.getBpjsNumber(), patient.getIhsNumber(), patient.isUnidentified(), patientAllergies);
     }
 
     private String visibleNik(Patient patient) {
