@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +20,8 @@ public interface EncounterRepository extends JpaRepository<Encounter, UUID> {
     boolean existsByPatientIdAndDepartmentIdAndVisitDateAndTypeAndStatusNot(UUID patientId, UUID departmentId, LocalDate visitDate, EncounterType type, EncounterStatus status);
 
     List<Encounter> findByDepartmentIdAndVisitDateAndTypeOrderByQueueNumber(UUID departmentId, LocalDate visitDate, EncounterType type);
+
+    List<Encounter> findByTypeAndStatusInOrderByCreatedAt(EncounterType type, Collection<EncounterStatus> statuses);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select e from Encounter e where e.id = :id")

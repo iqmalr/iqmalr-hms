@@ -68,8 +68,9 @@ public class NoteServiceImpl implements NoteService {
     @Transactional
     public VitalSign recordVitalSign(UUID encounterId, VitalSignRequest request) {
         Encounter encounter = encounterService.get(encounterId);
-        if (encounter.getStatus() != EncounterStatus.WAITING && encounter.getStatus() != EncounterStatus.IN_CONSULTATION) {
-            throw ApiException.conflict("Vital signs can be recorded only while the encounter is WAITING or IN_CONSULTATION");
+        if (encounter.getStatus() != EncounterStatus.WAITING && encounter.getStatus() != EncounterStatus.IN_CONSULTATION
+                && !awaitingEmergencyDoctor(encounter)) {
+            throw ApiException.conflict("Vital signs can be recorded only before or during consultation");
         }
         VitalSign vitalSign = new VitalSign();
         vitalSign.setEncounterId(encounterId);
@@ -96,8 +97,9 @@ public class NoteServiceImpl implements NoteService {
     @Transactional
     public ProgressNote addProgressNote(UUID encounterId, ProgressNoteRequest request) {
         Encounter encounter = encounterService.get(encounterId);
-        if (encounter.getType() != EncounterType.IMP || encounter.getStatus() != EncounterStatus.IN_CONSULTATION) {
-            throw ApiException.conflict("Progress notes can be added only during an inpatient stay");
+        boolean stay = encounter.getType() != EncounterType.AMB && encounter.getStatus() == EncounterStatus.IN_CONSULTATION;
+        if (!stay && !awaitingEmergencyDoctor(encounter)) {
+            throw ApiException.conflict("Progress notes can be added only during an inpatient stay or emergency care");
         }
         ProgressNote note = new ProgressNote();
         note.setEncounterId(encounterId);
@@ -219,6 +221,10 @@ public class NoteServiceImpl implements NoteService {
         return notes.findByPatientIdAndStatusOrderBySignedAtDesc(patientId, ClinicalNoteStatus.SIGNED).stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    private static boolean awaitingEmergencyDoctor(Encounter encounter) {
+        return encounter.getType() == EncounterType.EMER && encounter.getStatus() == EncounterStatus.REGISTERED;
     }
 
     private ClinicalNote findByEncounter(UUID encounterId) {

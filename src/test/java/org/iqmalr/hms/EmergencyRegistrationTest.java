@@ -68,6 +68,50 @@ class EmergencyRegistrationTest extends ConcurrencyTestSupport {
         assertEquals(3, count(statuses, 409));
     }
 
+    @Test
+    void triageOrdersTheBoardAndAnEmergencyPatientCanBeAdmitted() throws Exception {
+        Clinic clinic = newClinic(5);
+        String patient = newPatient(clinic);
+        String mild = emergency(clinic, newPatient(clinic));
+        String severe = emergency(clinic, patient);
+        String base = "/api/v1/encounters/" + severe;
+
+        post(403, base + "/triage", clinic.registration(), triage("RED"));
+        post(409, "/api/v1/encounters/" + newEncounter(clinic) + "/triage", clinic.nurse(), triage("RED"));
+        post(201, "/api/v1/encounters/" + mild + "/triage", clinic.nurse(), triage("GREEN"));
+        post(201, base + "/triage", clinic.nurse(), triage("YELLOW"));
+        post(201, base + "/triage", clinic.doctor(), triage("RED"));
+        post(201, base + "/vital-signs", clinic.nurse(), Map.of("heartRate", 130));
+        post(201, base + "/progress-notes", clinic.nurse(), Map.of("objective", "Restless"));
+        assertEquals(2, get(200, base + "/triage", clinic.nurse()).size());
+        JsonNode board = get(200, EMERGENCIES, clinic.registration());
+        assertEquals(severe, board.get(0).path("encounter").path("id").asString());
+        assertEquals("RED", board.get(0).path("level").asString());
+        assertEquals(mild, board.get(1).path("encounter").path("id").asString());
+        assertThrows(DataAccessException.class,
+                () -> jdbc.update("UPDATE t_triage SET level = 'GREEN' WHERE encounter_id = ?::uuid", severe));
+
+        String ward = post(201, "/api/v1/wards", clinic.admin(), Map.of("name", "ICU")).path("id").asString();
+        String room = post(201, "/api/v1/rooms", clinic.admin(), Map.of("wardId", ward, "name", "Room 1", "careClass", "CLASS_1"))
+                .path("id").asString();
+        String bed = post(201, "/api/v1/beds", clinic.admin(), Map.of("roomId", room, "code", "A")).path("id").asString();
+        Map<String, Object> admission = Map.of("patientId", patient, "bedId", bed, "departmentId", clinic.departmentId(),
+                "practitionerId", doctorOf(clinic), "sourceEncounterId", severe);
+        post(409, "/api/v1/admissions", clinic.registration(), admission);
+        post(200, base + "/call", clinic.doctor(), null);
+        String inpatient = post(201, "/api/v1/admissions", clinic.registration(), admission).path("encounterId").asString();
+        assertEquals(severe, get(200, "/api/v1/encounters/" + inpatient, clinic.doctor()).path("sourceEncounterId").asString());
+    }
+
+    private String emergency(Clinic clinic, String patientId) throws Exception {
+        return post(201, EMERGENCIES, clinic.registration(), Map.of("patientId", patientId,
+                "departmentId", clinic.departmentId(), "practitionerId", doctorOf(clinic))).path("id").asString();
+    }
+
+    private static Map<String, Object> triage(String level) {
+        return Map.of("level", level, "arrivalMode", "AMBULANCE", "referred", false, "chiefComplaint", "Chest pain");
+    }
+
     private String doctorOf(Clinic clinic) {
         return jdbc.queryForObject("SELECT practitioner_id::text FROM m_practice_schedule WHERE id = ?::uuid",
                 String.class, clinic.scheduleId());

@@ -196,8 +196,8 @@ public class EncounterServiceImpl implements EncounterService {
     }
 
     private static void requireAdmittable(Encounter source, UUID patientId) {
-        if (source.getType() != EncounterType.AMB || !source.getPatientId().equals(patientId)) {
-            throw ApiException.badRequest("The source encounter must be an outpatient encounter of this patient");
+        if (source.getType() == EncounterType.IMP || !source.getPatientId().equals(patientId)) {
+            throw ApiException.badRequest("The source encounter must be an outpatient or emergency encounter of this patient");
         }
         if (!ADMITTABLE.contains(source.getStatus())) {
             throw ApiException.conflict("A patient cannot be admitted from a " + source.getStatus() + " encounter");
