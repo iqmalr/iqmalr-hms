@@ -67,6 +67,9 @@ public class OutboxWorker {
                           Instant orderedAt, Instant collectedAt, Instant resultedAt, Instant validatedAt) {
     }
 
+    private record RadiologyRow(UUID id, String accessionNumber, String loinc, String name, Instant orderedAt) {
+    }
+
     private record Subject(String ihsNumber, String patientName, String practitionerId, String organizationId, String encounterId) {
         Map<String, Object> patient() {
             return Map.of("reference", "Patient/" + ihsNumber, "display", patientName);
@@ -265,6 +268,7 @@ public class OutboxWorker {
         Subject subject = new Subject(ihsNumber, patientName, practitionerId, organizationId, encounterSatusehatId);
         sendInpatientMedication(credentials, subject, event.encounterId());
         sendLaboratory(credentials, subject, event.encounterId());
+        sendRadiology(credentials, subject, event.encounterId());
 
         client.update(credentials, "Encounter", encounterSatusehatId, inpatient
                 ? discharged(encounter, encounterSatusehatId, stays, timeline, diagnosisReferences)
@@ -417,6 +421,42 @@ public class OutboxWorker {
             sendOnce(credentials, lab.id(), "DiagnosticReport",
                     () -> diagnosticReportResource(lab, subject, requestId, specimenId, observationId));
         }
+    }
+
+    private void sendRadiology(Credentials credentials, Subject subject, UUID encounterId) {
+        List<RadiologyRow> orders = jdbc.query("""
+                        SELECT o.id, o.accession_number, s.loinc_code, s.name, o.created_at
+                        FROM t_service_order o
+                        JOIN m_service s ON s.id = o.service_id
+                        WHERE o.encounter_id = ? AND o.status <> 'CANCELLED' AND o.accession_number IS NOT NULL
+                          AND btrim(s.loinc_code) <> ''
+                        ORDER BY o.created_at""",
+                (row, index) -> new RadiologyRow(row.getObject("id", UUID.class), row.getString("accession_number"),
+                        row.getString("loinc_code"), row.getString("name"),
+                        row.getObject("created_at", OffsetDateTime.class).toInstant()),
+                encounterId);
+        for (RadiologyRow order : orders) {
+            sendOnce(credentials, order.id(), "ServiceRequest", () -> radiologyRequestResource(order, subject));
+        }
+    }
+
+    private static Map<String, Object> radiologyRequestResource(RadiologyRow order, Subject subject) {
+        Map<String, Object> resource = new LinkedHashMap<>();
+        resource.put("resourceType", "ServiceRequest");
+        resource.put("identifier", List.of(
+                Map.of("system", "http://sys-ids.kemkes.go.id/servicerequest/" + subject.organizationId(), "value", order.id().toString()),
+                Map.of("type", coding("http://terminology.hl7.org/CodeSystem/v2-0203", "ACSN", "Accession ID"),
+                        "system", "http://sys-ids.kemkes.go.id/acsn/" + subject.organizationId(), "value", order.accessionNumber())));
+        resource.put("status", "active");
+        resource.put("intent", "order");
+        resource.put("category", List.of(coding("http://snomed.info/sct", "363679005", "Imaging")));
+        resource.put("code", coding("http://loinc.org", order.loinc(), order.name()));
+        resource.put("subject", subject.patient());
+        resource.put("encounter", subject.encounter());
+        resource.put("authoredOn", FHIR_TIME.format(order.orderedAt()));
+        resource.put("requester", Map.of("reference", "Practitioner/" + subject.practitionerId()));
+        resource.put("performer", subject.organization());
+        return resource;
     }
 
     private static Map<String, Object> labIdentifier(String type, LabRow lab, Subject subject) {

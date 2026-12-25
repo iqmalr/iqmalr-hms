@@ -45,6 +45,11 @@ class SatusehatInpatientTest extends ConcurrencyTestSupport {
                 Map.of("specimen", "Venous blood", "specimenCode", "122555007"));
         post(200, "/api/v1/orders/" + order + "/result", clinic.nurse(), Map.of("result", "Hb 14"));
 
+        String xray = post(201, "/api/v1/services", clinic.admin(), Map.of(
+                "name", "Chest X-ray", "category", "RADIOLOGY", "price", 80000, "loincCode", "24648-8")).path("id").asString();
+        String imagingOrder = post(201, base + "/orders", clinic.doctor(), Map.of("serviceId", xray)).path("id").asString();
+        post(200, "/api/v1/orders/" + imagingOrder + "/perform", clinic.nurse(), Map.of());
+
         put(200, base + "/note", clinic.doctor(), noteBody());
         post(200, base + "/note/sign", clinic.doctor(), null);
         post(200, "/api/v1/admissions/" + stay + "/discharge", clinic.doctor(), null);
@@ -65,13 +70,18 @@ class SatusehatInpatientTest extends ConcurrencyTestSupport {
         String encounter = SATUSEHAT.calls().stream().filter(call -> call.method().equals("PUT")).findFirst().orElseThrow().body();
         assertTrue(encounter.contains("\"IMP\"") && encounter.contains("Location/bed-location") && encounter.contains("Kelas 2"), encounter);
 
+        String imaging = SATUSEHAT.calls().stream().filter(call -> call.body().contains("\"ServiceRequest\""))
+                .findFirst().orElseThrow().body();
+        assertTrue(imaging.contains("\"ACSN\"") && imaging.matches(".*/acsn/[^/\"]+\",\"value\":\"R\\d{11}\".*|.*\"value\":\"R\\d{11}\".*/acsn/.*"), imaging);
+
         post(200, "/api/v1/orders/" + order + "/validate", clinic.doctor(), null);
         assertEquals("PENDING", statusOf(stay));
         jdbc.update("UPDATE t_outbox_event SET next_attempt_at = now() - interval '1 second' WHERE aggregate_id = ?::uuid", stay);
         worker.poll();
 
         assertEquals("SENT", statusOf(stay));
-        for (String type : new String[]{"ServiceRequest", "Specimen", "DiagnosticReport", "MedicationRequest", "Encounter"}) {
+        assertEquals(2, SATUSEHAT.count("POST", "/ServiceRequest"));
+        for (String type : new String[]{"Specimen", "DiagnosticReport", "MedicationRequest", "Encounter"}) {
             assertEquals(1, SATUSEHAT.count("POST", "/" + type), type);
         }
         String report = SATUSEHAT.calls().stream().filter(call -> call.body().contains("\"DiagnosticReport\""))
