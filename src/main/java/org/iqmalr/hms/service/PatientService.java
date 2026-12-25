@@ -1,5 +1,6 @@
 package org.iqmalr.hms.service;
 
+import org.iqmalr.hms.constant.Sex;
 import org.iqmalr.hms.entity.PatientAllergy;
 import org.iqmalr.hms.model.request.AllergyRequest;
 import org.iqmalr.hms.model.request.PatientRequest;
@@ -11,6 +12,10 @@ import java.util.UUID;
 
 public interface PatientService {
     PatientResponse register(PatientRequest request);
+
+    PatientResponse registerUnidentified(Sex sex, int estimatedAge);
+
+    PatientResponse merge(UUID sourceId, UUID targetId);
 
     PatientResponse update(UUID id, PatientRequest request);
 

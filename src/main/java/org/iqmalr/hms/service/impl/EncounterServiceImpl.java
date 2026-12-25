@@ -1,6 +1,8 @@
 package org.iqmalr.hms.service.impl;
 
 import org.iqmalr.hms.service.EncounterService;
+import org.iqmalr.hms.service.PatientService;
+import org.iqmalr.hms.model.request.EmergencyRequest;
 import org.iqmalr.hms.constant.ServiceCategory;
 import org.iqmalr.hms.constant.EncounterStatus;
 import org.iqmalr.hms.constant.EncounterType;
@@ -48,6 +50,7 @@ public class EncounterServiceImpl implements EncounterService {
     private final PatientRepository patients;
     private final ApplicationEventPublisher events;
     private final JdbcTemplate jdbc;
+    private final PatientService patientService;
 
     @Override
     @Transactional
@@ -96,30 +99,27 @@ public class EncounterServiceImpl implements EncounterService {
     @Override
     @Transactional
     public Encounter admit(UUID patientId, UUID departmentId, UUID practitionerId, UUID sourceEncounterId) {
-        if (!patients.existsById(patientId)) {
-            throw ApiException.notFound("Patient");
-        }
-        if (!departments.existsById(departmentId)) {
-            throw ApiException.notFound("Department");
-        }
-        Practitioner practitioner = practitioners.findById(practitionerId).orElseThrow(() -> ApiException.notFound("Practitioner"));
-        if (practitioner.getType() != PractitionerType.DOCTOR) {
-            throw ApiException.badRequest("The attending practitioner must be a doctor");
-        }
+        requireWalkIn(patientId, departmentId, practitionerId);
         if (sourceEncounterId != null) {
             requireAdmittable(get(sourceEncounterId), patientId);
         }
-        Encounter encounter = new Encounter();
-        encounter.setType(EncounterType.IMP);
-        encounter.setPatientId(patientId);
-        encounter.setDepartmentId(departmentId);
-        encounter.setPractitionerId(practitionerId);
-        encounter.setSourceEncounterId(sourceEncounterId);
-        encounter.setVisitDate(Current.today());
-        encounter.setStatus(EncounterStatus.REGISTERED);
-        encounters.save(encounter);
-        recordHistory(encounter, null, null);
+        Encounter encounter = createWalkIn(EncounterType.IMP, patientId, departmentId, practitionerId, sourceEncounterId);
         return transition(encounter.getId(), EncounterStatus.IN_CONSULTATION, null);
+    }
+
+    @Override
+    @Transactional
+    public Encounter registerEmergency(EmergencyRequest request) {
+        if ((request.patientId() == null) == (request.unidentified() == null)) {
+            throw ApiException.badRequest("Provide either patientId or unidentified");
+        }
+        if (services.findFirstByCategory(ServiceCategory.REGISTRATION).isEmpty()) {
+            throw ApiException.conflict("This facility has no registration fee service; an admin must create one first");
+        }
+        UUID patientId = request.patientId() != null ? request.patientId()
+                : patientService.registerUnidentified(request.unidentified().sex(), request.unidentified().estimatedAge()).id();
+        requireWalkIn(patientId, request.departmentId(), request.practitionerId());
+        return createWalkIn(EncounterType.EMER, patientId, request.departmentId(), request.practitionerId(), null);
     }
 
     @Override
@@ -166,6 +166,33 @@ public class EncounterServiceImpl implements EncounterService {
         if (assignedUserId == null || !assignedUserId.equals(Current.userId())) {
             throw ApiException.forbidden("Only the encounter's doctor can do this");
         }
+    }
+
+    private void requireWalkIn(UUID patientId, UUID departmentId, UUID practitionerId) {
+        if (!patients.existsById(patientId)) {
+            throw ApiException.notFound("Patient");
+        }
+        if (!departments.existsById(departmentId)) {
+            throw ApiException.notFound("Department");
+        }
+        Practitioner practitioner = practitioners.findById(practitionerId).orElseThrow(() -> ApiException.notFound("Practitioner"));
+        if (practitioner.getType() != PractitionerType.DOCTOR) {
+            throw ApiException.badRequest("The attending practitioner must be a doctor");
+        }
+    }
+
+    private Encounter createWalkIn(EncounterType type, UUID patientId, UUID departmentId, UUID practitionerId, UUID sourceEncounterId) {
+        Encounter encounter = new Encounter();
+        encounter.setType(type);
+        encounter.setPatientId(patientId);
+        encounter.setDepartmentId(departmentId);
+        encounter.setPractitionerId(practitionerId);
+        encounter.setSourceEncounterId(sourceEncounterId);
+        encounter.setVisitDate(Current.today());
+        encounter.setStatus(EncounterStatus.REGISTERED);
+        encounters.saveAndFlush(encounter);
+        recordHistory(encounter, null, null);
+        return encounter;
     }
 
     private static void requireAdmittable(Encounter source, UUID patientId) {

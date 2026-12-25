@@ -9,5 +9,5 @@ import java.util.UUID;
 
 public record PatientResponse(UUID id, String mrn, String nik, String fullName, LocalDate birthDate, Sex sex,
                               String address, String phone, PayerType payerType, String bpjsNumber,
-                              String ihsNumber, List<PatientAllergy> allergies) {
+                              String ihsNumber, boolean unidentified, List<PatientAllergy> allergies) {
 }
