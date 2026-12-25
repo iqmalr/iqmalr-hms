@@ -25,6 +25,8 @@ public class ServiceOrder extends FacilityEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false)
     private ServiceCategory category;
+    @Column(updatable = false)
+    private String accessionNumber;
     private String specimen;
     private String specimenCode;
     @Enumerated(EnumType.STRING)
@@ -35,6 +37,7 @@ public class ServiceOrder extends FacilityEntity {
     private UUID performedBy;
     private Instant performedAt;
     private String result;
+    private String impression;
     private UUID resultedBy;
     private Instant resultedAt;
     private UUID validatedBy;

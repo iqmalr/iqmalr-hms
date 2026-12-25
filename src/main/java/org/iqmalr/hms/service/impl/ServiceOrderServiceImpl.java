@@ -20,6 +20,7 @@ import org.iqmalr.hms.service.EncounterService;
 import org.iqmalr.hms.service.ServiceOrderService;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +37,7 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
     private final EncounterService encounterService;
     private final AuditService audit;
     private final ApplicationEventPublisher events;
+    private final JdbcTemplate jdbc;
 
     @Override
     @Transactional
@@ -53,6 +55,10 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         order.setCategory(service.getCategory());
         order.setStatus(OrderStatus.ORDERED);
         order.setOrderedBy(Current.userId());
+        if (service.getCategory() == ServiceCategory.RADIOLOGY) {
+            order.setAccessionNumber(jdbc.queryForObject(
+                    "SELECT 'R' || lpad(nextval('seq_accession_number')::text, 11, '0')", String.class));
+        }
         return orders.save(order);
     }
 
@@ -78,13 +84,16 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
 
     @Override
     @Transactional
-    public ServiceOrder recordResult(UUID orderId, String result) {
+    public ServiceOrder recordResult(UUID orderId, String result, String impression) {
         Encounter encounter = lockEncounterOfOrder(orderId);
         requireNotCancelled(encounter);
         ServiceOrder order = find(orderId);
         requireAllowedCategory(order);
-        boolean correction = order.getCategory() == ServiceCategory.LABORATORY && order.getStatus() == OrderStatus.RESULTED;
-        if (!correction) {
+        if (order.getCategory() == ServiceCategory.RADIOLOGY) {
+            requireRadiologyReport(impression);
+            order.setImpression(impression);
+        }
+        if (order.getStatus() != OrderStatus.RESULTED) {
             requireStatus(order, OrderStatus.PERFORMED);
         }
         order.setStatus(OrderStatus.RESULTED);
@@ -99,14 +108,13 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
     public ServiceOrder validate(UUID orderId) {
         requireNotCancelled(lockEncounterOfOrder(orderId));
         ServiceOrder order = find(orderId, OrderStatus.RESULTED);
-        if (order.getCategory() != ServiceCategory.LABORATORY) {
-            throw ApiException.badRequest("Only laboratory results are validated");
-        }
         order.setStatus(OrderStatus.VALIDATED);
         order.setValidatedBy(Current.userId());
         order.setValidatedAt(Instant.now());
         ServiceOrder validated = orders.saveAndFlush(order);
-        events.publishEvent(new LabResultValidated(order.getEncounterId()));
+        if (order.getCategory() == ServiceCategory.LABORATORY) {
+            events.publishEvent(new LabResultValidated(order.getEncounterId()));
+        }
         return validated;
     }
 
@@ -135,6 +143,13 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
     public List<ServiceOrder> laboratoryWorklist() {
         return orders.findByCategoryAndStatusInOrderByCreatedAt(
                 ServiceCategory.LABORATORY, List.of(OrderStatus.ORDERED, OrderStatus.PERFORMED));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ServiceOrder> radiologyWorklist() {
+        return orders.findByCategoryAndStatusInOrderByCreatedAt(
+                ServiceCategory.RADIOLOGY, List.of(OrderStatus.ORDERED, OrderStatus.PERFORMED));
     }
 
     @Override
@@ -172,9 +187,18 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
     }
 
     private static void requireAllowedCategory(ServiceOrder order) {
-        if (order.getCategory() != ServiceCategory.LABORATORY
-                && !Current.hasRole(Role.NURSE) && !Current.hasRole(Role.DOCTOR)) {
-            throw ApiException.forbidden("Laboratory staff only handle laboratory orders");
+        Role department = order.getCategory() == ServiceCategory.LABORATORY ? Role.LAB : Role.RADIOLOGY;
+        if (!Current.hasRole(department) && !Current.hasRole(Role.NURSE) && !Current.hasRole(Role.DOCTOR)) {
+            throw ApiException.forbidden("Laboratory and radiology staff only handle their own orders");
+        }
+    }
+
+    private static void requireRadiologyReport(String impression) {
+        if (!Current.hasRole(Role.DOCTOR)) {
+            throw ApiException.forbidden("Only a doctor can write a radiology report");
+        }
+        if (impression == null || impression.isBlank()) {
+            throw ApiException.badRequest("A radiology report needs an impression");
         }
     }
 

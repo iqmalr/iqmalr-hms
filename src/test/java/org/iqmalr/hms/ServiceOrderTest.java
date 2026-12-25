@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ServiceOrderTest extends ConcurrencyTestSupport {
@@ -63,5 +64,38 @@ class ServiceOrderTest extends ConcurrencyTestSupport {
         assertThrows(DataAccessException.class,
                 () -> jdbc.update("UPDATE t_service_order SET result = 'x' WHERE id = ?::uuid", order));
         assertEquals(3, get(200, orders, clinic.doctor()).size());
+    }
+
+    @Test
+    void radiologyIsPerformedReportedByADoctorAndFrozenOnValidation() throws Exception {
+        Clinic clinic = newClinic(5);
+        String xray = post(201, "/api/v1/services", clinic.admin(),
+                Map.of("name", "Chest x-ray", "category", "RADIOLOGY", "price", 90000)).path("id").asString();
+        String lab = post(201, "/api/v1/services", clinic.admin(),
+                Map.of("name", "Blood count", "category", "LABORATORY", "price", 50000)).path("id").asString();
+        String username = "rad-" + clinic.facilityId().substring(0, 8);
+        createUser(clinic.admin(), username, "RADIOLOGY", clinic.facilityId());
+        String radiographer = login(username);
+        String orders = "/api/v1/encounters/" + encounterInConsultation(clinic) + "/orders";
+
+        JsonNode scan = post(201, orders, clinic.doctor(), Map.of("serviceId", xray));
+        JsonNode second = post(201, orders, clinic.doctor(), Map.of("serviceId", xray));
+        String blood = post(201, orders, clinic.doctor(), Map.of("serviceId", lab)).path("id").asString();
+        assertEquals(12, scan.path("accessionNumber").asString().length());
+        assertNotEquals(scan.path("accessionNumber").asString(), second.path("accessionNumber").asString());
+        String order = "/api/v1/orders/" + scan.path("id").asString();
+
+        assertEquals(2, get(200, "/api/v1/radiology-orders", radiographer).size());
+        post(403, "/api/v1/orders/" + blood + "/perform", radiographer, Map.of("specimen", "Blood"));
+        post(200, order + "/perform", radiographer, null);
+        Map<String, String> report = Map.of("result", "Clear lung fields", "impression", "Normal chest");
+        post(403, order + "/result", radiographer, report);
+        post(400, order + "/result", clinic.doctor(), Map.of("result", "Clear lung fields"));
+        post(200, order + "/result", clinic.doctor(), report);
+        post(200, order + "/result", clinic.doctor(), report);
+        post(200, order + "/validate", clinic.doctor(), null);
+        post(409, order + "/result", clinic.doctor(), report);
+        assertThrows(DataAccessException.class,
+                () -> jdbc.update("UPDATE t_service_order SET impression = 'x' WHERE id = ?::uuid", scan.path("id").asString()));
     }
 }

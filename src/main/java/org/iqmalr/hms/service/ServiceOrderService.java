@@ -11,7 +11,7 @@ public interface ServiceOrderService {
 
     ServiceOrder perform(UUID orderId, String specimen, String specimenCode);
 
-    ServiceOrder recordResult(UUID orderId, String result);
+    ServiceOrder recordResult(UUID orderId, String result, String impression);
 
     ServiceOrder validate(UUID orderId);
 
@@ -20,6 +20,8 @@ public interface ServiceOrderService {
     List<ServiceOrder> list(UUID encounterId);
 
     List<ServiceOrder> laboratoryWorklist();
+
+    List<ServiceOrder> radiologyWorklist();
 
     void onEncounterStatusChanged(EncounterStatusChanged event);
 }
