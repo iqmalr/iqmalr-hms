@@ -23,7 +23,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @RequestMapping("/api/v1")
 public class ServiceOrderController {
-    private static final String DIAGNOSTIC = "hasAnyRole('NURSE', 'DOCTOR', 'LAB')";
+    private static final String DIAGNOSTIC = "hasAnyRole('NURSE', 'DOCTOR', 'LAB', 'RADIOLOGY')";
     private static final String DOCTOR = "hasRole('DOCTOR')";
 
     private final ServiceOrderService serviceOrders;
@@ -50,7 +50,7 @@ public class ServiceOrderController {
     @PostMapping("/orders/{id}/result")
     @PreAuthorize(DIAGNOSTIC)
     public ResponseEntity<CommonResponse<ServiceOrder>> recordResult(@PathVariable UUID id, @Valid @RequestBody ResultRequest request) {
-        return CommonResponse.of(HttpStatus.OK, "Result recorded", serviceOrders.recordResult(id, request.result()));
+        return CommonResponse.of(HttpStatus.OK, "Result recorded", serviceOrders.recordResult(id, request.result(), request.impression()));
     }
 
     @PostMapping("/orders/{id}/validate")
@@ -63,6 +63,12 @@ public class ServiceOrderController {
     @PreAuthorize("hasRole('LAB')")
     public ResponseEntity<CommonResponse<List<ServiceOrder>>> laboratoryWorklist() {
         return CommonResponse.of(HttpStatus.OK, "OK", serviceOrders.laboratoryWorklist());
+    }
+
+    @GetMapping("/radiology-orders")
+    @PreAuthorize("hasAnyRole('RADIOLOGY', 'DOCTOR')")
+    public ResponseEntity<CommonResponse<List<ServiceOrder>>> radiologyWorklist() {
+        return CommonResponse.of(HttpStatus.OK, "OK", serviceOrders.radiologyWorklist());
     }
 
     @PostMapping("/orders/{id}/cancel")
