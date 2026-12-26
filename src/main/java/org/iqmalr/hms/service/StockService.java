@@ -10,6 +10,8 @@ import java.util.UUID;
 public interface StockService {
     StockBatch receive(ReceiveRequest request);
 
+    StockBatch receive(ReceiveRequest request, String reference);
+
     StockBatch adjust(UUID batchId, AdjustRequest request);
 
     List<StockBatch> list(UUID medicineId);

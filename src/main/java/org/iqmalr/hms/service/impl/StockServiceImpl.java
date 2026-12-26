@@ -27,6 +27,12 @@ public class StockServiceImpl implements StockService {
     @Override
     @Transactional
     public StockBatch receive(ReceiveRequest request) {
+        return receive(request, null);
+    }
+
+    @Override
+    @Transactional
+    public StockBatch receive(ReceiveRequest request, String reference) {
         if (!medicines.existsById(request.medicineId())) {
             throw ApiException.notFound("Medicine");
         }
@@ -43,7 +49,7 @@ public class StockServiceImpl implements StockService {
         }
         batch.setQuantityOnHand(Math.addExact(batch.getQuantityOnHand(), request.quantity()));
         batches.saveAndFlush(batch);
-        movements.save(StockMovement.of(batch.getId(), StockMovementType.RECEIVE, request.quantity(), null, null));
+        movements.save(StockMovement.of(batch.getId(), StockMovementType.RECEIVE, request.quantity(), reference, null));
         return batch;
     }
 
