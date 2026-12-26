@@ -14,6 +14,7 @@ import org.iqmalr.hms.exception.ApiException;
 import org.iqmalr.hms.repository.EncounterRepository;
 import org.iqmalr.hms.repository.MedicalServiceRepository;
 import org.iqmalr.hms.repository.ServiceOrderRepository;
+import org.iqmalr.hms.repository.SurgeryBookingRepository;
 import org.iqmalr.hms.security.Current;
 import org.iqmalr.hms.service.AuditService;
 import org.iqmalr.hms.service.EncounterService;
@@ -38,6 +39,7 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
     private final AuditService audit;
     private final ApplicationEventPublisher events;
     private final JdbcTemplate jdbc;
+    private final SurgeryBookingRepository surgeryBookings;
 
     @Override
     @Transactional
@@ -46,7 +48,8 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         requireInConsultation(encounter);
         encounterService.requireAssignedDoctor(encounter);
         MedicalService service = services.findById(serviceId).orElseThrow(() -> ApiException.notFound("Service"));
-        if (service.getCategory() != ServiceCategory.LABORATORY && service.getCategory() != ServiceCategory.RADIOLOGY) {
+        if (service.getCategory() != ServiceCategory.LABORATORY && service.getCategory() != ServiceCategory.RADIOLOGY
+                && service.getCategory() != ServiceCategory.SURGERY) {
             throw ApiException.badRequest(service.getName() + " cannot be ordered");
         }
         ServiceOrder order = new ServiceOrder();
@@ -76,6 +79,9 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
             order.setSpecimen(specimen);
             order.setSpecimenCode(specimenCode);
         }
+        if (order.getCategory() == ServiceCategory.SURGERY && !surgeryBookings.existsByOrderId(orderId)) {
+            throw ApiException.conflict("Book the surgery into a theatre first");
+        }
         order.setStatus(OrderStatus.PERFORMED);
         order.setPerformedBy(Current.userId());
         order.setPerformedAt(Instant.now());
@@ -92,6 +98,9 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         if (order.getCategory() == ServiceCategory.RADIOLOGY) {
             requireRadiologyReport(impression);
             order.setImpression(impression);
+        }
+        if (order.getCategory() == ServiceCategory.SURGERY && !Current.hasRole(Role.DOCTOR)) {
+            throw ApiException.forbidden("Only a doctor can write an operative report");
         }
         if (order.getStatus() != OrderStatus.RESULTED) {
             requireStatus(order, OrderStatus.PERFORMED);
@@ -127,6 +136,7 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         ServiceOrder order = find(orderId, OrderStatus.ORDERED);
         order.setStatus(OrderStatus.CANCELLED);
         order.setCancelReason(reason);
+        surgeryBookings.deleteByOrderId(orderId);
         return orders.saveAndFlush(order);
     }
 
@@ -187,8 +197,9 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
     }
 
     private static void requireAllowedCategory(ServiceOrder order) {
-        Role department = order.getCategory() == ServiceCategory.LABORATORY ? Role.LAB : Role.RADIOLOGY;
-        if (!Current.hasRole(department) && !Current.hasRole(Role.NURSE) && !Current.hasRole(Role.DOCTOR)) {
+        boolean departmentStaff = order.getCategory() == ServiceCategory.LABORATORY && Current.hasRole(Role.LAB)
+                || order.getCategory() == ServiceCategory.RADIOLOGY && Current.hasRole(Role.RADIOLOGY);
+        if (!departmentStaff && !Current.hasRole(Role.NURSE) && !Current.hasRole(Role.DOCTOR)) {
             throw ApiException.forbidden("Laboratory and radiology staff only handle their own orders");
         }
     }
