@@ -15,6 +15,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface EncounterRepository extends JpaRepository<Encounter, UUID> {
+    boolean existsBySourceEncounterIdAndStatusNot(UUID sourceEncounterId, EncounterStatus status);
+
     long countByScheduleIdAndVisitDateAndStatusNot(UUID scheduleId, LocalDate visitDate, EncounterStatus status);
 
     boolean existsByPatientIdAndDepartmentIdAndVisitDateAndTypeAndStatusNot(UUID patientId, UUID departmentId, LocalDate visitDate, EncounterType type, EncounterStatus status);
