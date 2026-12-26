@@ -41,8 +41,9 @@ public class MedicationController {
 
     @PostMapping("/medication-orders/{id}/administrations")
     @PreAuthorize("hasAnyRole('NURSE', 'DOCTOR')")
-    public ResponseEntity<CommonResponse<MedicationAdministration>> administer(@PathVariable UUID id) {
-        return CommonResponse.of(HttpStatus.CREATED, "Dose recorded", medication.administer(id));
+    public ResponseEntity<CommonResponse<MedicationAdministration>> administer(@PathVariable UUID id,
+                                                                     @RequestParam(required = false) UUID depotId) {
+        return CommonResponse.of(HttpStatus.CREATED, "Dose recorded", medication.administer(id, depotId));
     }
 
     @PostMapping("/medication-orders/{id}/stop")

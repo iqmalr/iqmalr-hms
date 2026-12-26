@@ -14,6 +14,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "t_stock_batch")
 public class StockBatch extends FacilityEntity {
+    @Column(updatable = false)
+    private UUID depotId;
     @Column(nullable = false, updatable = false)
     private UUID medicineId;
     @Column(nullable = false, updatable = false)

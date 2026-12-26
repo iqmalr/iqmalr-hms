@@ -22,13 +22,23 @@ public interface StockBatchRepository extends JpaRepository<StockBatch, UUID> {
     Optional<StockBatch> lockById(UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select b from StockBatch b where b.medicineId = :medicineId and b.batchNumber = :batchNumber")
-    Optional<StockBatch> lockByMedicineIdAndBatchNumber(UUID medicineId, String batchNumber);
+    @Query("select b from StockBatch b where b.medicineId = :medicineId and b.batchNumber = :batchNumber order by b.id")
+    List<StockBatch> lockByMedicineIdAndBatchNumber(UUID medicineId, String batchNumber);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select b from StockBatch b
-            where b.medicineId in :medicineIds and b.expiryDate >= :today and b.quantityOnHand > 0
+            where b.depotId is not distinct from :depotId and b.medicineId in :medicineIds
+              and b.expiryDate >= :today and b.quantityOnHand > 0
             order by b.expiryDate, b.id""")
-    List<StockBatch> lockDispensable(Collection<UUID> medicineIds, LocalDate today);
+    List<StockBatch> lockDispensable(UUID depotId, Collection<UUID> medicineIds, LocalDate today);
+
+    @Query("select b.medicineId as medicineId, b.batchNumber as batchNumber from StockBatch b where b.id = :id")
+    Optional<BatchKey> findKeyById(UUID id);
+
+    interface BatchKey {
+        UUID getMedicineId();
+
+        String getBatchNumber();
+    }
 }
