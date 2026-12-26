@@ -12,7 +12,7 @@ import java.util.UUID;
 public interface MedicationService {
     MedicationOrder order(UUID encounterId, MedicationOrderRequest request);
 
-    MedicationAdministration administer(UUID orderId);
+    MedicationAdministration administer(UUID orderId, UUID depotId);
 
     MedicationOrder stop(UUID orderId, String reason);
 

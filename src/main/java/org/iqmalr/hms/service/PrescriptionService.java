@@ -11,5 +11,5 @@ public interface PrescriptionService {
 
     boolean hasItems(UUID encounterId);
 
-    PrescriptionResponse dispense(UUID encounterId);
+    PrescriptionResponse dispense(UUID encounterId, UUID depotId);
 }

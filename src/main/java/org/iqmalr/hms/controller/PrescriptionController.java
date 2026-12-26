@@ -35,7 +35,8 @@ public class PrescriptionController {
 
     @PostMapping("/dispense")
     @PreAuthorize("hasRole('PHARMACIST')")
-    public ResponseEntity<CommonResponse<PrescriptionResponse>> dispense(@PathVariable UUID encounterId) {
-        return CommonResponse.of(HttpStatus.OK, "Prescription dispensed", prescriptionService.dispense(encounterId));
+    public ResponseEntity<CommonResponse<PrescriptionResponse>> dispense(@PathVariable UUID encounterId,
+                                                                   @RequestParam(required = false) UUID depotId) {
+        return CommonResponse.of(HttpStatus.OK, "Prescription dispensed", prescriptionService.dispense(encounterId, depotId));
     }
 }

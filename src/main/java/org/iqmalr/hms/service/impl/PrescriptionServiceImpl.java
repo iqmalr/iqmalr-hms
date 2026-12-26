@@ -18,6 +18,7 @@ import org.iqmalr.hms.repository.MedicineRepository;
 import org.iqmalr.hms.repository.PrescriptionItemRepository;
 import org.iqmalr.hms.repository.PrescriptionRepository;
 import org.iqmalr.hms.repository.StockBatchRepository;
+import org.iqmalr.hms.service.StockService;
 import org.iqmalr.hms.repository.StockMovementRepository;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.exception.ApiException;
@@ -50,6 +51,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
     private final MedicineRepository medicines;
     private final MedicinePriceRepository prices;
     private final StockBatchRepository batches;
+    private final StockService stockService;
     private final StockMovementRepository movements;
     private final PatientAllergyRepository allergies;
     private final EncounterService encounterService;
@@ -132,7 +134,8 @@ public class PrescriptionServiceImpl implements PrescriptionService {
 
     @Override
     @Transactional
-    public PrescriptionResponse dispense(UUID encounterId) {
+    public PrescriptionResponse dispense(UUID encounterId, UUID depotId) {
+        stockService.requireDepot(depotId);
         Encounter encounter = encounterService.get(encounterId);
         if (encounter.getStatus() != EncounterStatus.PHARMACY) {
             throw ApiException.conflict("The prescription can be dispensed only while the encounter is PHARMACY");
@@ -142,7 +145,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
             throw ApiException.conflict("The prescription was already dispensed");
         }
         List<PrescriptionItem> prescribed = items.findByPrescriptionIdOrderByCreatedAt(prescription.getId());
-        List<StockBatch> candidates = batches.lockDispensable(
+        List<StockBatch> candidates = batches.lockDispensable(depotId,
                 prescribed.stream().map(PrescriptionItem::getMedicineId).distinct().toList(), Current.today());
 
         List<DispenseItem> taken = new ArrayList<>();

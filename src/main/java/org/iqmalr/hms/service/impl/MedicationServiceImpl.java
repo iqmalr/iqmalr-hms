@@ -27,6 +27,7 @@ import org.iqmalr.hms.service.AllergyCheck;
 import org.iqmalr.hms.service.AuditService;
 import org.iqmalr.hms.service.EncounterService;
 import org.iqmalr.hms.service.MedicationService;
+import org.iqmalr.hms.service.StockService;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +48,7 @@ public class MedicationServiceImpl implements MedicationService {
     private final MedicinePriceRepository prices;
     private final PatientAllergyRepository allergies;
     private final StockBatchRepository batches;
+    private final StockService stockService;
     private final StockMovementRepository movements;
     private final AuditService audit;
 
@@ -76,7 +78,8 @@ public class MedicationServiceImpl implements MedicationService {
 
     @Override
     @Transactional
-    public MedicationAdministration administer(UUID orderId) {
+    public MedicationAdministration administer(UUID orderId, UUID depotId) {
+        stockService.requireDepot(depotId);
         lockStay(encounterIdOf(orderId));
         MedicationOrder order = activeOrder(orderId);
         MedicationAdministration administration = new MedicationAdministration();
@@ -84,7 +87,7 @@ public class MedicationServiceImpl implements MedicationService {
         administration.setQuantity(order.getQuantity());
         administration.setGivenBy(Current.userId());
         administrations.saveAndFlush(administration);
-        takeFromStock(order.getMedicineId(), order.getQuantity(), administration.getId());
+        takeFromStock(depotId, order.getMedicineId(), order.getQuantity(), administration.getId());
         return administration;
     }
 
@@ -128,9 +131,9 @@ public class MedicationServiceImpl implements MedicationService {
                 : administrations.findByOrderIdInOrderByCreatedAt(ordered.stream().map(MedicationOrder::getId).toList());
     }
 
-    private void takeFromStock(UUID medicineId, int quantity, UUID administrationId) {
+    private void takeFromStock(UUID depotId, UUID medicineId, int quantity, UUID administrationId) {
         int remaining = quantity;
-        for (StockBatch batch : batches.lockDispensable(List.of(medicineId), Current.today())) {
+        for (StockBatch batch : batches.lockDispensable(depotId, List.of(medicineId), Current.today())) {
             if (remaining == 0) {
                 break;
             }
