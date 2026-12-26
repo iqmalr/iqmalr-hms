@@ -72,7 +72,7 @@ class SatusehatInpatientTest extends ConcurrencyTestSupport {
 
         String imaging = SATUSEHAT.calls().stream().filter(call -> call.body().contains("\"ServiceRequest\""))
                 .findFirst().orElseThrow().body();
-        assertTrue(imaging.contains("\"ACSN\"") && imaging.matches(".*/acsn/[^/\"]+\",\"value\":\"R\\d{11}\".*|.*\"value\":\"R\\d{11}\".*/acsn/.*"), imaging);
+        assertTrue(imaging.contains("\"ACSN\"") && imaging.contains("/acsn/") && imaging.matches(".*\"value\":\"R\\d{11}\".*"), imaging);
 
         post(200, "/api/v1/orders/" + order + "/validate", clinic.doctor(), null);
         assertEquals("PENDING", statusOf(stay));

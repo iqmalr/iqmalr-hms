@@ -101,6 +101,20 @@ class EmergencyRegistrationTest extends ConcurrencyTestSupport {
         post(200, base + "/call", clinic.doctor(), null);
         String inpatient = post(201, "/api/v1/admissions", clinic.registration(), admission).path("encounterId").asString();
         assertEquals(severe, get(200, "/api/v1/encounters/" + inpatient, clinic.doctor()).path("sourceEncounterId").asString());
+
+        ensureIcd10();
+        put(200, base + "/note", clinic.doctor(), noteBody());
+        post(200, base + "/note/sign", clinic.doctor(), null);
+        String stay = "/api/v1/encounters/" + inpatient;
+        put(200, stay + "/note", clinic.doctor(), noteBody());
+        post(200, stay + "/note/sign", clinic.doctor(), null);
+        post(200, "/api/v1/admissions/" + inpatient + "/discharge", clinic.doctor(), null);
+        JsonNode claim = get(200, stay + "/claim-data", clinic.cashier());
+        assertEquals(severe, claim.path("sourceEncounterId").asString());
+        assertEquals(1, claim.path("diagnoses").size());
+        assertEquals(claim.path("charges").valueStream().mapToLong(item -> item.path("amount").asLong()).sum(),
+                claim.path("totalCharges").asLong());
+        get(409, base + "/claim-data", clinic.cashier());
     }
 
     private String emergency(Clinic clinic, String patientId) throws Exception {
