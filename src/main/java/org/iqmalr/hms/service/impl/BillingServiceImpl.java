@@ -2,6 +2,9 @@ package org.iqmalr.hms.service.impl;
 
 import org.iqmalr.hms.service.EncounterService;
 import org.iqmalr.hms.service.BillingService;
+import org.iqmalr.hms.constant.Account;
+import org.iqmalr.hms.constant.JournalSource;
+import org.iqmalr.hms.event.MoneyMoved;
 import org.iqmalr.hms.constant.InvoiceItemType;
 import org.iqmalr.hms.constant.InvoiceStatus;
 import org.iqmalr.hms.constant.PaymentMethod;
@@ -37,6 +40,7 @@ import org.iqmalr.hms.entity.Prescription;
 import org.iqmalr.hms.entity.PrescriptionItem;
 import org.iqmalr.hms.repository.PrescriptionItemRepository;
 import org.iqmalr.hms.repository.PrescriptionRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -89,6 +93,7 @@ public class BillingServiceImpl implements BillingService {
     private final RoomRepository rooms;
     private final MedicationOrderRepository medicationOrders;
     private final MedicationAdministrationRepository administrations;
+    private final ApplicationEventPublisher events;
 
     @Override
     @EventListener
@@ -114,6 +119,7 @@ public class BillingServiceImpl implements BillingService {
         Payment payment = newPayment(request.amount(), request.method(), request.reference());
         payment.setInvoiceId(invoiceId);
         payments.saveAndFlush(payment);
+        journal(JournalSource.PAYMENT, payment, payment.getAmount());
         refresh(invoice);
         completeIfPaid(invoice);
         return toResponse(invoice);
@@ -138,6 +144,7 @@ public class BillingServiceImpl implements BillingService {
         payment.setVoidedBy(Current.userId());
         payment.setVoidReason(reason);
         payments.saveAndFlush(payment);
+        journal(JournalSource.PAYMENT_VOID, payment, -payment.getAmount());
         if (invoice == null) {
             return null;
         }
@@ -154,7 +161,9 @@ public class BillingServiceImpl implements BillingService {
         }
         Payment payment = newPayment(request.amount(), request.method(), request.reference());
         payment.setEncounterId(encounterId);
-        return payments.saveAndFlush(payment);
+        payments.saveAndFlush(payment);
+        journal(JournalSource.PAYMENT, payment, payment.getAmount());
+        return payment;
     }
 
     @Override
@@ -177,6 +186,7 @@ public class BillingServiceImpl implements BillingService {
             Payment refund = newPayment(invoice.getOutstandingAmount(), refundMethod, "REFUND");
             refund.setInvoiceId(invoiceId);
             payments.saveAndFlush(refund);
+            journal(JournalSource.PAYMENT, refund, refund.getAmount());
             refresh(invoice);
         }
         completeIfPaid(invoice);
@@ -226,6 +236,12 @@ public class BillingServiceImpl implements BillingService {
         payment.setReference(reference);
         payment.setCreatedBy(Current.userId());
         return payment;
+    }
+
+    private void journal(JournalSource source, Payment payment, long amount) {
+        events.publishEvent(new MoneyMoved(source, payment.getId(),
+                payment.getMethod() == PaymentMethod.CASH ? Account.CASH : Account.BANK,
+                payment.getInvoiceId() == null ? Account.PATIENT_DEPOSITS : Account.RECEIVABLE, amount));
     }
 
     private void completeIfPaid(Invoice invoice) {
@@ -345,10 +361,14 @@ public class BillingServiceImpl implements BillingService {
             line.setInvoiceId(invoice.getId());
         }
         invoiceItems.saveAll(lines);
+        events.publishEvent(new MoneyMoved(JournalSource.INVOICE, invoice.getId(),
+                Account.RECEIVABLE, Account.REVENUE, invoice.getTotalAmount()));
         List<Payment> deposits = unappliedDeposits(encounter.getId());
         if (!deposits.isEmpty()) {
             deposits.forEach(deposit -> deposit.setInvoiceId(invoice.getId()));
             payments.saveAllAndFlush(deposits);
+            events.publishEvent(new MoneyMoved(JournalSource.DEPOSIT_APPLIED, invoice.getId(), Account.PATIENT_DEPOSITS,
+                    Account.RECEIVABLE, deposits.stream().mapToLong(Payment::getAmount).sum()));
             refresh(invoice);
         }
     }

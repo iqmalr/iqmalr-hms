@@ -1,7 +1,10 @@
 package org.iqmalr.hms.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import org.iqmalr.hms.constant.Account;
+import org.iqmalr.hms.constant.JournalSource;
 import org.iqmalr.hms.constant.PurchaseOrderStatus;
+import org.iqmalr.hms.event.MoneyMoved;
 import org.iqmalr.hms.entity.PurchaseOrder;
 import org.iqmalr.hms.entity.PurchaseOrderItem;
 import org.iqmalr.hms.entity.Supplier;
@@ -17,6 +20,7 @@ import org.iqmalr.hms.repository.SupplierRepository;
 import org.iqmalr.hms.security.Current;
 import org.iqmalr.hms.service.ProcurementService;
 import org.iqmalr.hms.service.StockService;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +36,7 @@ public class ProcurementServiceImpl implements ProcurementService {
     private final PurchaseOrderItemRepository items;
     private final MedicineRepository medicines;
     private final StockService stock;
+    private final ApplicationEventPublisher events;
 
     @Override
     @Transactional(readOnly = true)
@@ -91,6 +96,8 @@ public class ProcurementServiceImpl implements ProcurementService {
         }
         line.setReceivedQuantity(line.getReceivedQuantity() + request.quantity());
         stock.receive(request, orderId.toString());
+        events.publishEvent(new MoneyMoved(JournalSource.GOODS_RECEIPT, orderId, Account.INVENTORY, Account.PAYABLE,
+                Math.multiplyExact(line.getUnitPrice(), request.quantity())));
         if (lines.stream().allMatch(candidate -> candidate.getReceivedQuantity() == candidate.getQuantity())) {
             order.setStatus(PurchaseOrderStatus.RECEIVED);
         }
