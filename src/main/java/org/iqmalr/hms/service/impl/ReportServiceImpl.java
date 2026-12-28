@@ -2,8 +2,10 @@ package org.iqmalr.hms.service.impl;
 
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.model.response.BedOccupancy;
+import org.iqmalr.hms.model.response.RevenueByType;
 import org.iqmalr.hms.model.response.VisitCount;
 import org.iqmalr.hms.repository.EncounterRepository;
+import org.iqmalr.hms.repository.InvoiceItemRepository;
 import org.iqmalr.hms.repository.WardRepository;
 import org.iqmalr.hms.security.Current;
 import org.iqmalr.hms.service.ReportService;
@@ -18,6 +20,7 @@ import java.util.List;
 public class ReportServiceImpl implements ReportService {
     private final EncounterRepository encounters;
     private final WardRepository wards;
+    private final InvoiceItemRepository invoiceItems;
 
     @Override
     @Transactional(readOnly = true)
@@ -29,6 +32,13 @@ public class ReportServiceImpl implements ReportService {
     @Transactional(readOnly = true)
     public List<BedOccupancy> bedOccupancy() {
         return wards.occupancy();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RevenueByType> revenue(LocalDate from, LocalDate to) {
+        return invoiceItems.revenue(orToday(from).atStartOfDay(Current.ZONE).toInstant(),
+                orToday(to).plusDays(1).atStartOfDay(Current.ZONE).toInstant());
     }
 
     private static LocalDate orToday(LocalDate date) {
