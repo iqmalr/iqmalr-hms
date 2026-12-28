@@ -8,6 +8,7 @@ on `http://localhost:8089`.
 | `POST /oauth2/v1/accesstoken?grant_type=client_credentials` | any client ID and secret; `expires_in` is the string `"3599"` |
 | `GET /fhir-r4/v1/Patient?identifier=https://fhir.kemkes.go.id/id/nik\|{nik}` | a random IHS number; NIK `0000000000000000` is not found |
 | `POST /fhir-r4/v1/Encounter`, `POST /fhir-r4/v1/Condition` | `201` with a new `id`; `400` `OperationOutcome` when a mandatory element is missing |
+| `POST /fhir-r4/v1/MedicationRequest`, `POST /fhir-r4/v1/MedicationDispense` | `201` when the contained `Medication` has an `identifier` and a `MedicationType` with system `http://terminology.kemkes.go.id/CodeSystem/medication-type`, and the quantity has `system` and `code`. `NC` needs `Medication.code`; `SD` and `EP` need ingredients whose `strength.numerator` and `strength.denominator` have `system` and `code` |
 | `PUT /fhir-r4/v1/Encounter/{id}` | `200`; needs `id`, `diagnosis`, `period.end` |
 | any FHIR call without `Authorization` | `401` Apigee fault body |
 

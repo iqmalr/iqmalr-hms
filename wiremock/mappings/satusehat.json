@@ -256,10 +256,40 @@
         "urlPath": "/fhir-r4/v1/MedicationRequest",
         "bodyPatterns": [
           { "matchesJsonPath": "$.contained[0].identifier[0].value" },
+          { "matchesJsonPath": { "expression": "$.contained[0].extension[0].valueCodeableConcept.coding[0].system", "equalTo": "http://terminology.kemkes.go.id/CodeSystem/medication-type" } },
+          { "matchesJsonPath": { "expression": "$.contained[0].extension[0].valueCodeableConcept.coding[0].code", "equalTo": "NC" } },
           { "matchesJsonPath": "$.dispenseRequest.quantity.system" },
-          { "matchesJsonPath": "$.contained[0].extension[0].url" },
+          { "matchesJsonPath": "$.dispenseRequest.quantity.code" },
           { "matchesJsonPath": "$.medicationReference.reference" },
-          { "matchesJsonPath": "$.subject.reference" }
+          { "matchesJsonPath": "$.subject.reference" },
+          { "matchesJsonPath": "$.contained[0].code.coding[0].code" }
+        ]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "MedicationRequest", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
+      "name": "create compound MedicationRequest",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/MedicationRequest",
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.contained[0].identifier[0].value" },
+          { "matchesJsonPath": { "expression": "$.contained[0].extension[0].valueCodeableConcept.coding[0].system", "equalTo": "http://terminology.kemkes.go.id/CodeSystem/medication-type" } },
+          { "matchesJsonPath": { "expression": "$.contained[0].extension[0].valueCodeableConcept.coding[0].code", "matches": "SD|EP" } },
+          { "matchesJsonPath": "$.dispenseRequest.quantity.system" },
+          { "matchesJsonPath": "$.dispenseRequest.quantity.code" },
+          { "matchesJsonPath": "$.medicationReference.reference" },
+          { "matchesJsonPath": "$.subject.reference" },
+          { "matchesJsonPath": "$.contained[0].ingredient[0].itemCodeableConcept.coding[0].code" },
+          { "not": { "matchesJsonPath": "$.contained[0].ingredient[?(!@.strength.numerator.system)]" } },
+          { "not": { "matchesJsonPath": "$.contained[0].ingredient[?(!@.strength.numerator.code)]" } },
+          { "not": { "matchesJsonPath": "$.contained[0].ingredient[?(!@.strength.denominator.system)]" } },
+          { "not": { "matchesJsonPath": "$.contained[0].ingredient[?(!@.strength.denominator.code)]" } }
         ]
       },
       "response": {
@@ -276,10 +306,40 @@
         "urlPath": "/fhir-r4/v1/MedicationDispense",
         "bodyPatterns": [
           { "matchesJsonPath": "$.contained[0].identifier[0].value" },
+          { "matchesJsonPath": { "expression": "$.contained[0].extension[0].valueCodeableConcept.coding[0].system", "equalTo": "http://terminology.kemkes.go.id/CodeSystem/medication-type" } },
+          { "matchesJsonPath": { "expression": "$.contained[0].extension[0].valueCodeableConcept.coding[0].code", "equalTo": "NC" } },
           { "matchesJsonPath": "$.quantity.system" },
-          { "matchesJsonPath": "$.contained[0].extension[0].url" },
+          { "matchesJsonPath": "$.quantity.code" },
           { "matchesJsonPath": "$.medicationReference.reference" },
-          { "matchesJsonPath": "$.subject.reference" }
+          { "matchesJsonPath": "$.subject.reference" },
+          { "matchesJsonPath": "$.contained[0].code.coding[0].code" }
+        ]
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "resourceType": "MedicationDispense", "id": "{{randomValue type='UUID'}}" }
+      }
+    },
+    {
+      "name": "create compound MedicationDispense",
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/fhir-r4/v1/MedicationDispense",
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.contained[0].identifier[0].value" },
+          { "matchesJsonPath": { "expression": "$.contained[0].extension[0].valueCodeableConcept.coding[0].system", "equalTo": "http://terminology.kemkes.go.id/CodeSystem/medication-type" } },
+          { "matchesJsonPath": { "expression": "$.contained[0].extension[0].valueCodeableConcept.coding[0].code", "matches": "SD|EP" } },
+          { "matchesJsonPath": "$.quantity.system" },
+          { "matchesJsonPath": "$.quantity.code" },
+          { "matchesJsonPath": "$.medicationReference.reference" },
+          { "matchesJsonPath": "$.subject.reference" },
+          { "matchesJsonPath": "$.contained[0].ingredient[0].itemCodeableConcept.coding[0].code" },
+          { "not": { "matchesJsonPath": "$.contained[0].ingredient[?(!@.strength.numerator.system)]" } },
+          { "not": { "matchesJsonPath": "$.contained[0].ingredient[?(!@.strength.numerator.code)]" } },
+          { "not": { "matchesJsonPath": "$.contained[0].ingredient[?(!@.strength.denominator.system)]" } },
+          { "not": { "matchesJsonPath": "$.contained[0].ingredient[?(!@.strength.denominator.code)]" } }
         ]
       },
       "response": {
