@@ -1,6 +1,7 @@
 package org.iqmalr.hms.repository;
 
 import org.iqmalr.hms.entity.StockBatch;
+import org.iqmalr.hms.model.response.StockLevel;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -35,6 +36,16 @@ public interface StockBatchRepository extends JpaRepository<StockBatch, UUID> {
 
     @Query("select b.medicineId as medicineId, b.batchNumber as batchNumber from StockBatch b where b.id = :id")
     Optional<BatchKey> findKeyById(UUID id);
+
+    @Query("""
+            select new org.iqmalr.hms.model.response.StockLevel(m.id, m.name, m.unit, sum(b.quantityOnHand),
+                sum(case when b.expiryDate < :today then b.quantityOnHand else 0 end))
+            from StockBatch b
+            join Medicine m on m.id = b.medicineId
+            where b.quantityOnHand > 0
+            group by m.id, m.name, m.unit
+            order by m.name""")
+    List<StockLevel> levels(LocalDate today);
 
     interface BatchKey {
         UUID getMedicineId();

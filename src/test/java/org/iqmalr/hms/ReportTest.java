@@ -13,6 +13,7 @@ class ReportTest extends ConcurrencyTestSupport {
     private static final String VISITS = "/api/v1/reports/visits";
     private static final String OCCUPANCY = "/api/v1/reports/bed-occupancy";
     private static final String REVENUE = "/api/v1/reports/revenue";
+    private static final String STOCK = "/api/v1/reports/stock";
 
     @Test
     void visitsAreCountedPerDepartmentAndStatusWithinTheFacility() throws Exception {
@@ -79,6 +80,27 @@ class ReportTest extends ConcurrencyTestSupport {
         assertEquals(0, get(200, REVENUE + "?from=" + LocalDate.now(ZONE).minusDays(7) + "&to="
                 + LocalDate.now(ZONE).minusDays(1), clinic.admin()).size());
         get(403, REVENUE, clinic.cashier());
+    }
+
+    @Test
+    void stockSumsBatchesPerMedicineAndSeparatesExpired() throws Exception {
+        Clinic clinic = newClinic(5);
+        Clinic other = newClinic(5);
+        String medicine = stockedMedicine(clinic, 1000, 10);
+        post(201, "/api/v1/stock/receive", clinic.pharmacist(), Map.of("medicineId", medicine, "batchNumber", "OLD",
+                "expiryDate", LocalDate.now(ZONE).plusDays(30).toString(), "quantity", 4));
+        jdbc.update("UPDATE t_stock_batch SET expiry_date = ? WHERE medicine_id = ?::uuid AND batch_number = 'OLD'",
+                LocalDate.now(ZONE).minusDays(1), medicine);
+
+        JsonNode rows = get(200, STOCK, clinic.admin());
+
+        assertEquals(1, rows.size());
+        assertEquals(medicine, rows.get(0).path("medicineId").asString());
+        assertEquals("tablet", rows.get(0).path("unit").asString());
+        assertEquals(14, rows.get(0).path("onHand").asLong());
+        assertEquals(4, rows.get(0).path("expired").asLong());
+        assertEquals(0, get(200, STOCK, other.admin()).size());
+        get(403, STOCK, clinic.cashier());
     }
 
     private String newWard(Clinic clinic, String name) throws Exception {
