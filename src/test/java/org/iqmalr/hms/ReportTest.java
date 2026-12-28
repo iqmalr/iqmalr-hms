@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ReportTest extends ConcurrencyTestSupport {
     private static final String VISITS = "/api/v1/reports/visits";
+    private static final String OCCUPANCY = "/api/v1/reports/bed-occupancy";
 
     @Test
     void visitsAreCountedPerDepartmentAndStatusWithinTheFacility() throws Exception {
@@ -32,5 +33,35 @@ class ReportTest extends ConcurrencyTestSupport {
         assertEquals(0, get(200, VISITS + "?to=" + LocalDate.now(ZONE).minusDays(1) + "&from="
                 + LocalDate.now(ZONE).minusDays(7), clinic.admin()).size());
         get(403, VISITS, clinic.cashier());
+    }
+
+    @Test
+    void occupancyCountsOccupiedBedsPerWard() throws Exception {
+        Clinic clinic = newClinic(5);
+        Clinic other = newClinic(5);
+        String ward = newWard(clinic, "A");
+        newWard(clinic, "B");
+        String room = post(201, "/api/v1/rooms", clinic.admin(), Map.of("wardId", ward, "name", "Room 1", "careClass", "CLASS_1"))
+                .path("id").asString();
+        String bed = post(201, "/api/v1/beds", clinic.admin(), Map.of("roomId", room, "code", "1")).path("id").asString();
+        post(201, "/api/v1/beds", clinic.admin(), Map.of("roomId", room, "code", "2"));
+        String practitioner = jdbc.queryForObject("SELECT practitioner_id::text FROM m_practice_schedule WHERE id = ?::uuid",
+                String.class, clinic.scheduleId());
+        post(201, "/api/v1/admissions", clinic.registration(), Map.of("patientId", newPatient(clinic), "bedId", bed,
+                "departmentId", clinic.departmentId(), "practitionerId", practitioner));
+
+        JsonNode rows = get(200, OCCUPANCY, clinic.admin());
+
+        assertEquals(2, rows.size());
+        assertEquals(2, rows.get(0).path("beds").asLong());
+        assertEquals(1, rows.get(0).path("occupied").asLong());
+        assertEquals(0, rows.get(1).path("beds").asLong());
+        assertEquals(0, rows.get(1).path("occupied").asLong());
+        assertEquals(0, get(200, OCCUPANCY, other.admin()).size());
+        get(403, OCCUPANCY, clinic.cashier());
+    }
+
+    private String newWard(Clinic clinic, String name) throws Exception {
+        return post(201, "/api/v1/wards", clinic.admin(), Map.of("name", name)).path("id").asString();
     }
 }

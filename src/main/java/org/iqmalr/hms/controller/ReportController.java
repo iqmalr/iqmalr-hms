@@ -2,6 +2,7 @@ package org.iqmalr.hms.controller;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.iqmalr.hms.model.response.BedOccupancy;
 import org.iqmalr.hms.model.response.CommonResponse;
 import org.iqmalr.hms.model.response.VisitCount;
 import org.iqmalr.hms.service.ReportService;
@@ -27,5 +28,10 @@ public class ReportController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         return CommonResponse.of(HttpStatus.OK, "OK", reports.visits(from, to));
+    }
+
+    @GetMapping("/bed-occupancy")
+    public ResponseEntity<CommonResponse<List<BedOccupancy>>> bedOccupancy() {
+        return CommonResponse.of(HttpStatus.OK, "OK", reports.bedOccupancy());
     }
 }
