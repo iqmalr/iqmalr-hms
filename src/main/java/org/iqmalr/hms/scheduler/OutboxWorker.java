@@ -826,15 +826,19 @@ public class OutboxWorker {
                 "itemCodeableConcept", coding(KFA_SYSTEM, ingredient.kfaCode(), ingredient.name()),
                 "isActive", true,
                 "strength", Map.of(
-                        "numerator", Map.of("value", ingredient.quantity(), "unit", ingredient.unit()),
+                        "numerator", quantity(DRUG_FORMS.get(ingredient.unit().toLowerCase(Locale.ROOT)), ingredient.unit(), ingredient.quantity()),
                         "denominator", Map.of("value", medication.prescribedQuantity(), "system", DRUG_FORM_SYSTEM, "code", medication.form())));
     }
 
     private static Map<String, Object> quantity(MedicationRow medication, int value) {
-        String form = medication.compound() ? medication.form() : DRUG_FORMS.get(medication.unit().toLowerCase(Locale.ROOT));
+        return quantity(medication.compound() ? medication.form() : DRUG_FORMS.get(medication.unit().toLowerCase(Locale.ROOT)),
+                medication.unit(), value);
+    }
+
+    private static Map<String, Object> quantity(String form, String unit, int value) {
         return form == null
-                ? Map.of("value", value, "unit", medication.unit(), "system", "http://unitsofmeasure.org",
-                "code", "{" + medication.unit().replaceAll("\\s+", "_") + "}")
+                ? Map.of("value", value, "unit", unit, "system", "http://unitsofmeasure.org",
+                "code", "{" + unit.replaceAll("\\s+", "_") + "}")
                 : Map.of("value", value, "unit", form, "system", DRUG_FORM_SYSTEM, "code", form);
     }
 

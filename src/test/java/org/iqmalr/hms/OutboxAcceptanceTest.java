@@ -3,11 +3,17 @@ package org.iqmalr.hms;
 import org.iqmalr.hms.scheduler.OutboxWorker;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.utility.MountableFile;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpMethod;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -24,6 +30,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class OutboxAcceptanceTest extends ConcurrencyTestSupport {
     @Autowired OutboxWorker worker;
     @Autowired StringRedisTemplate redis;
+
+    static final GenericContainer<?> MOCK = new GenericContainer<>("wiremock/wiremock:3.9.1")
+            .withCopyFileToContainer(MountableFile.forHostPath("wiremock"), "/home/wiremock")
+            .withCommand("--global-response-templating")
+            .withExposedPorts(8080);
+
+    void assertMockAcceptsEverythingSent() throws Exception {
+        if (!MOCK.isRunning()) {
+            MOCK.start();
+        }
+        HttpClient http = HttpClient.newHttpClient();
+        for (SatusehatStub.Call call : SATUSEHAT.calls()) {
+            if (call.method().equals("GET") || !call.path().startsWith(SatusehatStub.BASE_PATH)) {
+                continue;
+            }
+            HttpResponse<String> response = http.send(HttpRequest.newBuilder(
+                            URI.create("http://" + MOCK.getHost() + ":" + MOCK.getMappedPort(8080) + call.path()))
+                    .header("Authorization", "Bearer mock").header("Content-Type", "application/json")
+                    .method(call.method(), HttpRequest.BodyPublishers.ofString(call.body())).build(), HttpResponse.BodyHandlers.ofString());
+            assertTrue(response.statusCode() < 300, call.method() + " " + call.path() + " " + call.body() + " -> " + response.body());
+        }
+    }
 
     @BeforeEach
     void startFromAnEmptyQueue() {
@@ -305,22 +333,14 @@ class OutboxAcceptanceTest extends ConcurrencyTestSupport {
     void dispensedMedicinesWithAKfaCodeAreSentOnce() throws Exception {
         Clinic clinic = clinicWithCredentials("client-medication");
         post(400, "/api/v1/medicines", clinic.pharmacist(), Map.of("name", "Bad code", "unit", "tablet", "kfaCode", "123"));
-        String medicine = stockedMedicine(clinic, 1000, 10);
-        put(200, "/api/v1/medicines/" + medicine, clinic.pharmacist(),
-                Map.of("name", "Coded medicine", "unit", "tablet", "kfaCode", "93001019"));
-        String encounterId = encounterInPharmacy(clinic, medicine, 3);
-        jdbc.update("UPDATE m_patient SET ihs_number = 'P02478375538' WHERE id = (SELECT patient_id FROM t_encounter WHERE id = ?::uuid)",
-                encounterId);
-        post(200, "/api/v1/encounters/" + encounterId + "/prescription/dispense", clinic.pharmacist(), null);
-        var invoice = invoiceOf(clinic, encounterId).path("invoice");
-        post(201, "/api/v1/invoices/" + invoice.path("id").asString() + "/payments", clinic.cashier(),
-                Map.of("amount", invoice.path("totalAmount").asLong(), "method", "CASH"));
+        String encounterId = dispensedAndPaid(clinic, "tablet");
 
         worker.poll();
 
         assertEquals("SENT", statusOfEvent(encounterId));
         assertEquals(1, SATUSEHAT.count("POST", "/MedicationRequest"));
         assertEquals(1, SATUSEHAT.count("POST", "/MedicationDispense"));
+        assertMockAcceptsEverythingSent();
 
         SATUSEHAT.reset();
         jdbc.update("UPDATE t_outbox_event SET status = 'PENDING', next_attempt_at = now() WHERE aggregate_id = ?::uuid", encounterId);
@@ -329,6 +349,31 @@ class OutboxAcceptanceTest extends ConcurrencyTestSupport {
         assertEquals("SENT", statusOfEvent(encounterId));
         assertEquals(0, SATUSEHAT.count("POST", "/MedicationRequest"));
         assertEquals(0, SATUSEHAT.count("POST", "/MedicationDispense"));
+    }
+
+    @Test
+    void aMedicineInAnotherUnitIsSentWithACodedQuantity() throws Exception {
+        String encounterId = dispensedAndPaid(clinicWithCredentials("client-syrup"), "botol 60 mL");
+
+        worker.poll();
+
+        assertEquals("SENT", statusOfEvent(encounterId));
+        assertEquals(1, SATUSEHAT.count("POST", "/MedicationDispense"));
+        assertMockAcceptsEverythingSent();
+    }
+
+    String dispensedAndPaid(Clinic clinic, String unit) throws Exception {
+        String medicine = stockedMedicine(clinic, 1000, 10);
+        put(200, "/api/v1/medicines/" + medicine, clinic.pharmacist(),
+                Map.of("name", "Coded medicine", "unit", unit, "kfaCode", "93001019"));
+        String encounterId = encounterInPharmacy(clinic, medicine, 3);
+        jdbc.update("UPDATE m_patient SET ihs_number = 'P02478375538' WHERE id = (SELECT patient_id FROM t_encounter WHERE id = ?::uuid)",
+                encounterId);
+        post(200, "/api/v1/encounters/" + encounterId + "/prescription/dispense", clinic.pharmacist(), null);
+        var invoice = invoiceOf(clinic, encounterId).path("invoice");
+        post(201, "/api/v1/invoices/" + invoice.path("id").asString() + "/payments", clinic.cashier(),
+                Map.of("amount", invoice.path("totalAmount").asLong(), "method", "CASH"));
+        return encounterId;
     }
 
     @Test
@@ -363,6 +408,7 @@ class OutboxAcceptanceTest extends ConcurrencyTestSupport {
         assertEquals("SENT", statusOfEvent(encounterId));
         assertEquals(1, SATUSEHAT.count("POST", "/MedicationRequest"));
         assertEquals(1, SATUSEHAT.count("POST", "/MedicationDispense"));
+        assertMockAcceptsEverythingSent();
 
         SATUSEHAT.reset();
         jdbc.update("UPDATE t_outbox_event SET status = 'PENDING', next_attempt_at = now() WHERE aggregate_id = ?::uuid", encounterId);
