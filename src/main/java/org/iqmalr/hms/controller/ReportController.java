@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.model.response.BedOccupancy;
 import org.iqmalr.hms.model.response.CommonResponse;
+import org.iqmalr.hms.model.response.RevenueByType;
 import org.iqmalr.hms.model.response.VisitCount;
 import org.iqmalr.hms.service.ReportService;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -33,5 +34,12 @@ public class ReportController {
     @GetMapping("/bed-occupancy")
     public ResponseEntity<CommonResponse<List<BedOccupancy>>> bedOccupancy() {
         return CommonResponse.of(HttpStatus.OK, "OK", reports.bedOccupancy());
+    }
+
+    @GetMapping("/revenue")
+    public ResponseEntity<CommonResponse<List<RevenueByType>>> revenue(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return CommonResponse.of(HttpStatus.OK, "OK", reports.revenue(from, to));
     }
 }

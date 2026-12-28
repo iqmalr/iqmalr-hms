@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ReportTest extends ConcurrencyTestSupport {
     private static final String VISITS = "/api/v1/reports/visits";
     private static final String OCCUPANCY = "/api/v1/reports/bed-occupancy";
+    private static final String REVENUE = "/api/v1/reports/revenue";
 
     @Test
     void visitsAreCountedPerDepartmentAndStatusWithinTheFacility() throws Exception {
@@ -59,6 +60,25 @@ class ReportTest extends ConcurrencyTestSupport {
         assertEquals(0, rows.get(1).path("occupied").asLong());
         assertEquals(0, get(200, OCCUPANCY, other.admin()).size());
         get(403, OCCUPANCY, clinic.cashier());
+    }
+
+    @Test
+    void revenueSumsBilledItemsPerType() throws Exception {
+        Clinic clinic = newClinic(5);
+        Clinic other = newClinic(5);
+        encounterInBilling(clinic);
+        encounterInBilling(clinic);
+
+        JsonNode rows = get(200, REVENUE, clinic.admin());
+
+        assertEquals(1, rows.size());
+        assertEquals("REGISTRATION", rows.get(0).path("type").asString());
+        assertEquals(2, rows.get(0).path("items").asLong());
+        assertEquals(20000, rows.get(0).path("amount").asLong());
+        assertEquals(0, get(200, REVENUE, other.admin()).size());
+        assertEquals(0, get(200, REVENUE + "?from=" + LocalDate.now(ZONE).minusDays(7) + "&to="
+                + LocalDate.now(ZONE).minusDays(1), clinic.admin()).size());
+        get(403, REVENUE, clinic.cashier());
     }
 
     private String newWard(Clinic clinic, String name) throws Exception {
