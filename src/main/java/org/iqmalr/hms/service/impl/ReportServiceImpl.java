@@ -3,9 +3,11 @@ package org.iqmalr.hms.service.impl;
 import lombok.RequiredArgsConstructor;
 import org.iqmalr.hms.model.response.BedOccupancy;
 import org.iqmalr.hms.model.response.RevenueByType;
+import org.iqmalr.hms.model.response.StockLevel;
 import org.iqmalr.hms.model.response.VisitCount;
 import org.iqmalr.hms.repository.EncounterRepository;
 import org.iqmalr.hms.repository.InvoiceItemRepository;
+import org.iqmalr.hms.repository.StockBatchRepository;
 import org.iqmalr.hms.repository.WardRepository;
 import org.iqmalr.hms.security.Current;
 import org.iqmalr.hms.service.ReportService;
@@ -21,6 +23,7 @@ public class ReportServiceImpl implements ReportService {
     private final EncounterRepository encounters;
     private final WardRepository wards;
     private final InvoiceItemRepository invoiceItems;
+    private final StockBatchRepository stockBatches;
 
     @Override
     @Transactional(readOnly = true)
@@ -39,6 +42,12 @@ public class ReportServiceImpl implements ReportService {
     public List<RevenueByType> revenue(LocalDate from, LocalDate to) {
         return invoiceItems.revenue(orToday(from).atStartOfDay(Current.ZONE).toInstant(),
                 orToday(to).plusDays(1).atStartOfDay(Current.ZONE).toInstant());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<StockLevel> stock() {
+        return stockBatches.levels(Current.today());
     }
 
     private static LocalDate orToday(LocalDate date) {
