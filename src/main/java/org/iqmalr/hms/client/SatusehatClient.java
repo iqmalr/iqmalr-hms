@@ -21,6 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
@@ -32,6 +34,9 @@ public class SatusehatClient {
     }
 
     public record ConsentLink(String verificationUrl, String status, OffsetDateTime expiredAt) {
+    }
+
+    public record NationalEmrLink(String shlinkUrl, boolean partial, List<String> warnings, OffsetDateTime expiredAt) {
     }
 
     private static final String STAGING_URL = "https://api-satusehat-stg.dto.kemkes.go.id";
@@ -111,6 +116,27 @@ public class SatusehatClient {
 
     public ConsentLink createConsentLink(Credentials credentials, Map<String, Object> body) {
         return consentLinkFrom(withToken(credentials, token -> exchange(HttpMethod.POST, rmeBaseUrl + "/chl", token, body)));
+    }
+
+    public NationalEmrLink openNationalEmr(Credentials credentials, Map<String, Object> body) {
+        return nationalEmrLinkFrom(withToken(credentials, token -> exchange(HttpMethod.POST, rmeBaseUrl + "/shl", token, body)));
+    }
+
+    public static boolean consentRequired(SatusehatException e) {
+        return e.getMessage().startsWith("HTTP 403: ") && e.getMessage().contains("\"CONSENT_REQUIRED\"");
+    }
+
+    static NationalEmrLink nationalEmrLinkFrom(JsonNode response) {
+        JsonNode data = response.path("data");
+        String url = data.path("shlinkUrl").asString(null);
+        if (url == null || url.isBlank()) {
+            throw SatusehatException.temporary("SATUSEHAT returned no national EMR link");
+        }
+        List<String> warnings = new ArrayList<>();
+        data.path("warnings").forEach(warning -> warnings.add(warning.isString() ? warning.asString() : warning.toString()));
+        String expiredAt = data.path("expiredAt").asString(null);
+        return new NationalEmrLink(url, data.path("partial").asBoolean(false), warnings,
+                expiredAt == null ? null : OffsetDateTime.parse(expiredAt));
     }
 
     static ConsentLink consentLinkFrom(JsonNode response) {

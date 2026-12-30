@@ -24,6 +24,12 @@ final class SatusehatStub {
             {"success":true,"data":{"status":"PENDING","verificationUrl":"https://example.test/consent",
             "expiredAt":"2026-12-19T02:07:24.431244876Z"}}""";
 
+    private static final String CONSENT_REQUIRED = """
+            {"success":false,"code":403,"message":"consent required","data":{"code":"CONSENT_REQUIRED"}}""";
+    private static final String NATIONAL_EMR = """
+            {"success":true,"data":{"consentId":"a6d80326-8cf5-49fa-b9ec-d1c0e18116e1","expiredAt":"2026-08-12T11:31:10Z",
+            "partial":true,"shlinkUrl":"https://example.test/emr","warnings":["incomplete"]}}""";
+
     private static final String IHS_BUNDLE = """
             {"resourceType":"Bundle","entry":[{"resource":{"identifier":[
             {"system":"https://fhir.kemkes.go.id/id/ihs-number","value":"P02478375538"}]}}]}""";
@@ -35,6 +41,7 @@ final class SatusehatStub {
     private final AtomicInteger tokensIssued = new AtomicInteger();
     private final AtomicInteger unauthorizedResponses = new AtomicInteger();
     private volatile int failWithStatus;
+    private volatile boolean consentGranted;
 
     SatusehatStub() {
         try {
@@ -61,11 +68,16 @@ final class SatusehatStub {
     void reset() {
         calls.clear();
         failWithStatus = 0;
+        consentGranted = false;
         unauthorizedResponses.set(0);
     }
 
     void failResourceCallsWith(int status) {
         failWithStatus = status;
+    }
+
+    void grantConsent() {
+        consentGranted = true;
     }
 
     void recover() {
@@ -110,6 +122,8 @@ final class SatusehatStub {
             reply(exchange, 200, IHS_BUNDLE);
         } else if (path.equals(RME_PATH + "/chl")) {
             reply(exchange, 200, CONSENT_LINK);
+        } else if (path.equals(RME_PATH + "/shl")) {
+            reply(exchange, consentGranted ? 200 : 403, consentGranted ? NATIONAL_EMR : CONSENT_REQUIRED);
         } else if (method.equals("POST")) {
             String type = path.substring(path.lastIndexOf('/') + 1);
             reply(exchange, 201, "{\"resourceType\":\"%s\",\"id\":\"%s\"}".formatted(type, UUID.randomUUID()));
