@@ -134,6 +134,106 @@
       }
     },
     {
+      "name": "national EMR: role not eligible",
+      "priority": 3,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ssrme/v2/ntl/shl",
+        "headers": { "Authorization": { "matches": "Bearer .+" } },
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.patient_id" },
+          { "matchesJsonPath": "$.practitioner_id" },
+          { "matchesJsonPath": "$.organization_id" },
+          { "matchesJsonPath": { "expression": "$.practitioner_id", "equalTo": "10000000001" } }
+        ]
+      },
+      "response": {
+        "status": 400,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "success": false, "code": 400, "message": "practitioner role code \"309343006\" is not eligible" }
+      }
+    },
+    {
+      "name": "national EMR: SIP not valid",
+      "priority": 3,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ssrme/v2/ntl/shl",
+        "headers": { "Authorization": { "matches": "Bearer .+" } },
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.patient_id" },
+          { "matchesJsonPath": "$.practitioner_id" },
+          { "matchesJsonPath": "$.organization_id" },
+          { "matchesJsonPath": { "expression": "$.practitioner_id", "equalTo": "10000000002" } }
+        ]
+      },
+      "response": {
+        "status": 400,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "success": false, "code": 400, "message": "SIP (Surat Izin Praktik) tidak valid" }
+      }
+    },
+    {
+      "name": "national EMR: consent required",
+      "priority": 5,
+      "scenarioName": "consent",
+      "requiredScenarioState": "Started",
+      "request": {
+        "method": "POST",
+        "urlPath": "/ssrme/v2/ntl/shl",
+        "headers": { "Authorization": { "matches": "Bearer .+" } },
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.patient_id" },
+          { "matchesJsonPath": "$.practitioner_id" },
+          { "matchesJsonPath": "$.organization_id" }
+        ]
+      },
+      "response": {
+        "status": 403,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "success": false, "code": 403, "message": "consent required", "data": { "code": "CONSENT_REQUIRED" } }
+      }
+    },
+    {
+      "name": "national EMR: patient opens the verification link",
+      "scenarioName": "consent",
+      "newScenarioState": "granted",
+      "request": { "method": "GET", "urlPath": "/consent" },
+      "response": { "status": 200, "headers": { "Content-Type": "text/plain" }, "body": "Consent granted (mock)" }
+    },
+    {
+      "name": "national EMR",
+      "priority": 5,
+      "scenarioName": "consent",
+      "requiredScenarioState": "granted",
+      "request": {
+        "method": "POST",
+        "urlPath": "/ssrme/v2/ntl/shl",
+        "headers": { "Authorization": { "matches": "Bearer .+" } },
+        "bodyPatterns": [
+          { "matchesJsonPath": "$.patient_id" },
+          { "matchesJsonPath": "$.practitioner_id" },
+          { "matchesJsonPath": "$.organization_id" }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "success": true,
+          "code": 200,
+          "message": "national medical record created",
+          "data": {
+            "consentId": "{{randomValue type='UUID'}}",
+            "expiredAt": "{{now offset='1 days'}}",
+            "partial": false,
+            "shlinkUrl": "http://localhost:8089/rekammedis/?shlink={{randomValue length=32 type='ALPHANUMERIC'}}",
+            "warnings": []
+          }
+        }
+      }
+    },
+    {
       "name": "create Encounter",
       "priority": 5,
       "request": {

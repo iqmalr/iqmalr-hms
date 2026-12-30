@@ -14,12 +14,14 @@ import org.iqmalr.hms.entity.Encounter;
 import org.iqmalr.hms.constant.EncounterStatus;
 import org.iqmalr.hms.client.SatusehatClient.ConsentLink;
 import org.iqmalr.hms.client.SatusehatClient.Credentials;
+import org.iqmalr.hms.client.SatusehatClient.NationalEmrLink;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 
 @Slf4j
 @Service
@@ -33,10 +35,20 @@ public class ConsentLinkServiceImpl implements ConsentLinkService {
 
     @Override
     public ConsentLink create(UUID encounterId) {
+        return request(encounterId, AuditService.CREATE, "ConsentLink", client::createConsentLink);
+    }
+
+    @Override
+    public NationalEmrLink openNationalEmr(UUID encounterId) {
+        return request(encounterId, AuditService.READ, "NationalEmr", client::openNationalEmr);
+    }
+
+    private <T> T request(UUID encounterId, String auditAction, String auditType,
+                          BiFunction<Credentials, Map<String, Object>, T> call) {
         Encounter encounter = encounters.get(encounterId);
         encounters.requireAssignedDoctor(encounter);
         if (encounter.getStatus() != EncounterStatus.IN_CONSULTATION) {
-            throw ApiException.conflict("A consent link can only be requested during the consultation");
+            throw ApiException.conflict("The national EMR can only be requested during the consultation");
         }
         Map<String, Object> row = jdbc.queryForMap("""
                 SELECT p.full_name, p.nik_encrypted, p.ihs_number,
@@ -59,18 +71,21 @@ public class ConsentLinkServiceImpl implements ConsentLinkService {
             if (ihsNumber == null) {
                 ihsNumber = lookUpIhsNumber(credentials, encounter.getPatientId(), row);
             }
-            ConsentLink link = client.createConsentLink(credentials, Map.of(
+            T link = call.apply(credentials, Map.of(
                     "patient_id", ihsNumber,
                     "patient_name", row.get("full_name"),
                     "practitioner_id", practitionerId,
                     "practitioner_name", row.get("practitioner_name"),
                     "organization_id", organizationId,
                     "organization_name", row.get("facility_name")));
-            audit.record(AuditService.CREATE, "ConsentLink", encounterId, encounter.getPatientId());
+            audit.record(auditAction, auditType, encounterId, encounter.getPatientId());
             return link;
         } catch (SatusehatException e) {
-            log.warn("Consent link for encounter {} failed: {}", encounterId, e.getMessage());
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "SATUSEHAT could not create the consent link", null);
+            if (SatusehatClient.consentRequired(e)) {
+                throw ApiException.conflict("The patient has not given consent yet");
+            }
+            log.warn("{} for encounter {} failed: {}", auditType, encounterId, e.getMessage());
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "SATUSEHAT could not answer the national EMR request", null);
         }
     }
 

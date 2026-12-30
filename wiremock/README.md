@@ -9,6 +9,7 @@ on `http://localhost:8089`.
 | `GET /fhir-r4/v1/Patient?identifier=https://fhir.kemkes.go.id/id/nik\|{nik}` | a random IHS number; NIK `0000000000000000` is not found |
 | `POST /fhir-r4/v1/Encounter`, `POST /fhir-r4/v1/Condition` | `201` with a new `id`; `400` `OperationOutcome` when a mandatory element is missing |
 | `POST /fhir-r4/v1/MedicationRequest`, `POST /fhir-r4/v1/MedicationDispense` | `201` when the contained `Medication` has an `identifier` and a `MedicationType` with system `http://terminology.kemkes.go.id/CodeSystem/medication-type`, and the quantity has `system` and `code`. `NC` needs `Medication.code`; `SD` and `EP` need ingredients whose `strength.numerator` and `strength.denominator` have `system` and `code` |
+| `POST /ssrme/v2/ntl/shl` | `403` `CONSENT_REQUIRED` until someone opens the `verificationUrl` from `chl` (`GET /consent`), then `200` with `shlinkUrl`. `practitioner_id` `10000000001` is refused as a role that is not eligible, `10000000002` for an invalid SIP. Consent is one switch for the whole mock; `POST /__admin/scenarios/reset` withdraws it |
 | `PUT /fhir-r4/v1/Encounter/{id}` | `200`; needs `id`, `diagnosis`, `period.end` |
 | any FHIR call without `Authorization` | `401` Apigee fault body |
 

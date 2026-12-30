@@ -53,6 +53,29 @@ class SatusehatClientTest {
     }
 
     @Test
+    void readsTheNationalEmrLink() {
+        String response = """
+                {"data": {"shlinkUrl": "https://example.test/emr", "partial": true, "warnings": ["incomplete"],
+                          "expiredAt": "2026-08-12T11:31:10Z"}}""";
+
+        SatusehatClient.NationalEmrLink link = SatusehatClient.nationalEmrLinkFrom(JSON.readTree(response));
+
+        assertEquals("https://example.test/emr", link.shlinkUrl());
+        assertEquals(true, link.partial());
+        assertEquals(java.util.List.of("incomplete"), link.warnings());
+        assertThrows(SatusehatException.class, () -> SatusehatClient.nationalEmrLinkFrom(JSON.readTree("{\"success\": false}")));
+    }
+
+    @Test
+    void consentRequiredIsReadFromTheCodeOfA403() {
+        String body = "{\"success\":false,\"code\":403,\"message\":\"anything\",\"data\":{\"code\":\"CONSENT_REQUIRED\"}}";
+
+        assertEquals(true, SatusehatClient.consentRequired(SatusehatException.permanent("HTTP 403: " + body)));
+        assertEquals(false, SatusehatClient.consentRequired(SatusehatException.permanent("HTTP 400: " + body)));
+        assertEquals(false, SatusehatClient.consentRequired(SatusehatException.permanent("HTTP 403: {\"message\":\"consent required\"}")));
+    }
+
+    @Test
     void aResponseWithoutVerificationUrlIsAFailure() {
         assertThrows(SatusehatException.class,
                 () -> SatusehatClient.consentLinkFrom(JSON.readTree("{\"success\": false}")));
